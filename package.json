@@ -13,8 +13,10 @@
     "node": ">=18"
   },
   "dependencies": {
-    "node-hid": "^3.4.0",
     "qrcode": "^1.5.4"
+  },
+  "optionalDependencies": {
+    "node-hid": "^3.4.0"
   },
   "allowScripts": {
     "node-hid@3.4.0": true

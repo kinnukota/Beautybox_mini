@@ -2,6 +2,7 @@
 
 const http = require("http");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { execFile } = require("child_process");
@@ -11,12 +12,24 @@ const { verifySignature } = require("./src/razorpayWebhook");
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, "public");
-const DATA = path.join(ROOT, "data");
+const ON_VERCEL = Boolean(process.env.VERCEL);
+const DATA = ON_VERCEL
+  ? path.join(os.tmpdir(), "beautybox-smartbox")
+  : path.join(ROOT, "data");
 const STORE = path.join(DATA, "store.json");
 const PHOTOS = path.join(DATA, "photos");
 const PORT_FILE = path.join(DATA, "port.txt");
 
-fs.mkdirSync(PHOTOS, { recursive: true });
+function ensureDataDirs() {
+  fs.mkdirSync(PHOTOS, { recursive: true });
+}
+
+ensureDataDirs();
+
+let resolveReady;
+const appReady = new Promise((resolve) => {
+  resolveReady = resolve;
+});
 
 const secrets = { keySecret: "", webhookSecret: "", razorpayWebhookSecret: "" };
 
@@ -107,9 +120,14 @@ loadEnvFile(".env.local");
 
 function writeStore(next) {
   store = next;
-  const tmp = STORE + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(store, null, 2));
-  fs.renameSync(tmp, STORE);
+  try {
+    ensureDataDirs();
+    const tmp = STORE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(store, null, 2));
+    fs.renameSync(tmp, STORE);
+  } catch (err) {
+    console.error("Could not persist store:", err.message);
+  }
 }
 
 function ps(script, input) {
@@ -128,16 +146,26 @@ function ps(script, input) {
   });
 }
 
+function encodePlainSecret(plain) {
+  return `plain:${Buffer.from(String(plain), "utf8").toString("base64")}`;
+}
+
 async function protectSecret(plain) {
   if (!plain) return "";
+  if (process.platform !== "win32") return encodePlainSecret(plain);
   const script = [
     "$b64 = [Console]::In.ReadToEnd().Trim()",
     "$plain = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))",
     "$sec = ConvertTo-SecureString -String $plain -AsPlainText -Force",
     "ConvertFrom-SecureString -SecureString $sec",
   ].join("; ");
-  const enc = await ps(script, Buffer.from(plain, "utf8").toString("base64"));
-  return `dpapi:${enc}`;
+  try {
+    const enc = await ps(script, Buffer.from(plain, "utf8").toString("base64"));
+    return `dpapi:${enc}`;
+  } catch (err) {
+    console.error("Could not encrypt secret with Windows DPAPI:", err.message);
+    return encodePlainSecret(plain);
+  }
 }
 
 async function revealSecret(stored) {
@@ -780,6 +808,7 @@ async function handle(req, res) {
   const url = new URL(req.url, "http://127.0.0.1");
   const route = `${req.method} ${url.pathname}`;
   try {
+    await appReady;
     if (route === "GET /api/health") return send(res, 200, { ok: true });
     if (route === "GET /api/counter") return send(res, 200, counter.snapshot());
     if (route === "POST /api/payments/razorpay/webhook") {
@@ -1039,7 +1068,10 @@ function confirmRazorpayWebhook(payload) {
   return { ok: true, processed: true };
 }
 
-let currentPort = 8787;
+let currentPort = Number(process.env.PORT) || 8787;
+const server = http.createServer((req, res) => {
+  handle(req, res);
+});
 
 function openBrowser(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -1049,25 +1081,42 @@ function openBrowser(port) {
 }
 
 function listen(port) {
-  const server = http.createServer((req, res) => {
-    handle(req, res);
-  });
-  server.on("error", (err) => {
-    if (err.code === "EADDRINUSE") listen(port + 1);
-    else throw err;
-  });
-  server.listen(port, "127.0.0.1", () => {
-    currentPort = port;
-    fs.writeFileSync(PORT_FILE, String(port));
-    console.log(`BeautyPOD SmartBox  http://127.0.0.1:${port}`);
-    if (process.argv.includes("--open")) openBrowser(port);
+  currentPort = port;
+  const host = ON_VERCEL || process.env.PORT ? "0.0.0.0" : "127.0.0.1";
+  server.listen(port, host, () => {
+    currentPort = server.address().port;
+    try {
+      fs.writeFileSync(PORT_FILE, String(currentPort));
+    } catch (err) {
+      console.error("Could not write port file:", err.message);
+    }
+    console.log(`BeautyPOD SmartBox  http://127.0.0.1:${currentPort}`);
+    if (!ON_VERCEL && process.argv.includes("--open")) openBrowser(currentPort);
   });
 }
+
+server.on("error", (err) => {
+  if (!ON_VERCEL && !process.env.PORT && err.code === "EADDRINUSE") {
+    listen(currentPort + 1);
+    return;
+  }
+  throw err;
+});
 
 unlockSecrets()
   .catch((err) => console.error(err.message))
   .finally(() => {
-    mergeKnownTags();
-    counter.start();
-    listen(8787);
+    try {
+      mergeKnownTags();
+    } catch (err) {
+      console.error("Could not import catalogue tags:", err.message);
+    }
+    if (!ON_VERCEL) counter.start();
+    resolveReady();
   });
+
+if (require.main === module || ON_VERCEL) {
+  listen(currentPort);
+}
+
+module.exports = server;
