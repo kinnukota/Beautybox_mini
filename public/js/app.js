@@ -28,6 +28,7 @@
     usbPhase: "idle",
     persistTimer: 0,
     localSale: null,
+    settledSaleEpc: "",
     saleStartedAt: 0,
     saleReturnedAt: 0,
     payWatchTimer: 0,

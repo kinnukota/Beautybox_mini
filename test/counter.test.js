@@ -33,6 +33,8 @@ async function run() {
   assert.strictEqual(payment.screen, "pay");
   assert.strictEqual(payment.product.canConfirm, false);
   assert.strictEqual(payment.product.expiresAt, "2030-01-01T00:05:00.000Z");
+  assert.strictEqual(payment.product.linkId, "plink_test");
+  assert.strictEqual(payment.product.poll, false);
   assert.strictEqual(paymentRequests, 1);
   assert.strictEqual(counter.confirmPayment("plink_test"), true);
   assert.strictEqual(counter.snapshot().screen, "thanks");

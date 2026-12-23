@@ -70,6 +70,7 @@ function createCounter(deps) {
             provider: sale.provider,
             linkId: sale.linkId || "",
             expiresAt: sale.expiresAt || "",
+            poll: Boolean(sale.poll),
             message: sale.message,
             canConfirm: sale.screen === "pay" && sale.canConfirm,
           }

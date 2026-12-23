@@ -1016,7 +1016,7 @@ async function handle(req, res) {
         try {
           if (!counter.confirmPayment(linkId)) recordPaidSale(epc, linkId, "razorpay");
         } catch (err) {
-          if (err.status !== 409) throw err;
+          if (err.status !== 409 && err.status !== 404) throw err;
         }
       }
       return send(res, 200, { status, paid: status === "paid" });

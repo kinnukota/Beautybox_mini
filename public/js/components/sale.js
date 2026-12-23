@@ -133,12 +133,19 @@
     },
 
     holdLocal(app, data) {
-      if (!app.tabletMode || !app.localSale) return data;
+      if (!app.tabletMode) return data;
+      if (!app.localSale) {
+        if (app.settledSaleEpc && data && (data.screen === "pay" || data.screen === "thanks")
+          && data.product && data.product.epc === app.settledSaleEpc) {
+          return { screen: "home", unknownEpc: "", message: "", product: null };
+        }
+        return data;
+      }
       if (app.localSale.screen === "thanks") return app.localSale;
       if (app.localSale.screen === "pay") {
         if (data && data.screen === "thanks" && data.product && data.product.epc === app.localSale.product.epc) {
-          app.localSale = data;
-          return data;
+          SB.sale.finishPaid(app);
+          return app.localSale;
         }
         if (data && data.screen === "pay" && data.product && data.product.image && !app.localSale.product.image) {
           app.localSale = data;
@@ -152,6 +159,7 @@
       if (!app.tabletMode || !app.state) return;
       if (app.usbPhase === "learning") return;
       if (app.localSale && (app.localSale.screen === "pay" || app.localSale.screen === "thanks")) return;
+      app.settledSaleEpc = "";
       const product = app.productOf(epc);
       if (!product) {
         app.pendingUnknown = epc;
@@ -192,6 +200,7 @@
         if (taken && taken.product && (taken.screen === "pay" || taken.screen === "thanks")) {
           if (localPhoto) taken.product.photoSrc = localPhoto;
           if (!taken.product.expiresAt) taken.product.expiresAt = app.localSale.product.expiresAt || qrExpiry();
+          if (taken.product.linkId && taken.product.provider === "razorpay") taken.product.poll = true;
           app.localSale = taken;
         }
       } catch (err) {
@@ -229,8 +238,10 @@
     watchPayment(app) {
       clearInterval(app.payWatchTimer);
       const sale = app.localSale;
-      if (!sale || sale.screen !== "pay" || !sale.product || !sale.product.linkId || !sale.product.poll) return;
-      app.payWatchTimer = setInterval(async () => {
+      const canWatch = sale && sale.screen === "pay" && sale.product && sale.product.linkId
+        && (sale.product.poll || sale.product.provider === "razorpay");
+      if (!canWatch) return;
+      const checkPaid = async () => {
         if (!app.localSale || app.localSale.screen !== "pay") {
           clearInterval(app.payWatchTimer);
           return;
@@ -251,19 +262,31 @@
             SB.sale.render(app, app.localSale);
           }
         }
-      }, 2500);
+      };
+      checkPaid();
+      app.payWatchTimer = setInterval(checkPaid, 1000);
     },
 
     finishPaid(app) {
       if (!app.localSale || app.localSale.screen !== "pay") return;
       clearInterval(app.payWatchTimer);
+      const product = app.localSale.product || {};
+      app.settledSaleEpc = product.epc || "";
       app.localSale = {
         screen: "thanks",
         unknownEpc: "",
         message: "",
-        product: app.localSale.product,
+        product,
       };
       SB.sale.render(app, app.localSale);
+      SB.api("/api/counter/paid", {
+        method: "POST",
+        body: JSON.stringify({
+          epc: product.epc,
+          linkId: product.linkId,
+          provider: product.provider,
+        }),
+      }).catch(() => {});
       clearTimeout(app.thanksTimer);
       app.thanksTimer = setTimeout(() => {
         app.localSale = null;
@@ -321,6 +344,9 @@
     async dismiss(app) {
       clearInterval(app.payWatchTimer);
       clearTimeout(app.thanksTimer);
+      if (app.localSale && app.localSale.product && app.localSale.product.epc) {
+        app.settledSaleEpc = app.localSale.product.epc;
+      }
       app.localSale = null;
       app.saleReturnedAt = 0;
       SB.sale.render(app, { screen: "home" });
