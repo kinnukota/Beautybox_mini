@@ -1,5 +1,7 @@
 {
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index.js" }
+    { "source": "/api/:path*", "destination": "/api/index.js" },
+    { "source": "/js/engine.js", "destination": "/api/index.js" },
+    { "source": "/photos/:path*", "destination": "/api/index.js" }
   ]
 }
