@@ -45,6 +45,56 @@
   }
 
   SB.storage = {
+    async photoFor(epc) {
+      const local = await localGet("snapshot").catch(() => null);
+      return (local && local.photos && local.photos[epc]) || "";
+    },
+
+    async savePayments(patch) {
+      const payments = patch && patch.payments;
+      if (!payments) return;
+      const current = (await localGet("payments").catch(() => null)) || {};
+      const next = Object.assign({}, current);
+      if (typeof payments.razorpayEnabled === "boolean") next.razorpayEnabled = payments.razorpayEnabled;
+      if (payments.keyId) next.keyId = payments.keyId;
+      if (payments.keySecret) next.keySecret = payments.keySecret;
+      if (payments.razorpayWebhookSecret) next.razorpayWebhookSecret = payments.razorpayWebhookSecret;
+      if (payments.nameOnQr) next.nameOnQr = payments.nameOnQr;
+      if (payments.qrValidMin) next.qrValidMin = payments.qrValidMin;
+      if (payments.upiId != null) next.upiId = payments.upiId;
+      if (payments.clearKeySecret) next.keySecret = "";
+      await localSet("payments", next);
+    },
+
+    async restorePayments(app) {
+      if (!app.tabletMode || !app.state) return;
+      const vault = await localGet("payments").catch(() => null);
+      const local = await localGet("snapshot").catch(() => null);
+      const fromSnap = local && local.settings && local.settings.payments;
+      const upiId = (vault && vault.upiId) || (fromSnap && fromSnap.upiId) || "";
+      const keyId = (vault && vault.keyId) || "";
+      const keySecret = (vault && vault.keySecret) || "";
+      const razorpayEnabled = Boolean((vault && vault.razorpayEnabled) || (keyId && keySecret));
+      const server = app.state.settings.payments;
+      const needsRazorpay = razorpayEnabled && keyId && keySecret && (!server.keySecretSet || !server.razorpayEnabled);
+      const needsUpi = Boolean(upiId) && server.upiId !== upiId;
+      if (!needsRazorpay && !needsUpi) return;
+      const payments = {};
+      if (needsUpi) payments.upiId = upiId;
+      if (needsRazorpay) {
+        payments.razorpayEnabled = true;
+        payments.keyId = keyId;
+        payments.keySecret = keySecret;
+        if (vault.nameOnQr) payments.nameOnQr = vault.nameOnQr;
+        if (vault.qrValidMin) payments.qrValidMin = vault.qrValidMin;
+        if (vault.razorpayWebhookSecret) payments.razorpayWebhookSecret = vault.razorpayWebhookSecret;
+      }
+      app.state = SB.asState(await SB.api("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ payments }),
+      }), app.state);
+    },
+
     async persist(app) {
       if (!app.tabletMode || !app.state) return;
       const photos = {};
@@ -68,8 +118,10 @@
       }, 400);
     },
 
-    async restore(app) {
+    async restore(app, options) {
       if (!app.tabletMode) return;
+      const force = Boolean(options && options.force);
+      const withPhotos = !options || options.photos !== false;
       const local = await localGet("snapshot").catch(() => null);
       if (!local || !Array.isArray(local.products) || !local.products.length) return;
       const serverEpcs = new Set((app.state.products || []).map((item) => item.epc));
@@ -80,11 +132,12 @@
           return current && Number(current.stock) !== Number(item.stock);
         });
       const localUpi = local.settings && local.settings.payments && local.settings.payments.upiId;
-      if (!localHasMore && app.state.settings.payments.upiId === localUpi) return;
+      if (!force && !localHasMore && app.state.settings.payments.upiId === localUpi) return;
       app.state = SB.asState(await SB.api("/api/restore", {
         method: "POST",
         body: JSON.stringify({ settings: local.settings, products: local.products }),
       }), app.state);
+      if (!withPhotos) return;
       for (const product of app.state.products) {
         const dataUrl = local.photos && local.photos[product.epc];
         if (!dataUrl) continue;

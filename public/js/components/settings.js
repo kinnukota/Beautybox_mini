@@ -106,6 +106,7 @@
           method: "PUT",
           body: JSON.stringify(patch),
         }), app.state);
+        if (app.tabletMode) await SB.storage.savePayments(patch);
         SB.settings.sync(app);
         app.applySideEffects();
         SB.storage.schedule(app);

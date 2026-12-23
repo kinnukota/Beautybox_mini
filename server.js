@@ -123,7 +123,7 @@ let store;
 store = readStore();
 
 function loadEnvFile(filename) {
-  const envPath = path.join(ROOT, filename);
+  const envPath = path.isAbsolute(filename) ? filename : path.join(ROOT, filename);
   try {
     for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
       const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
@@ -135,7 +135,28 @@ function loadEnvFile(filename) {
   }
 }
 
+function envRazorpay() {
+  return {
+    keyId: cleanText(process.env.RAZORPAY_LIVE_KEY_ID || process.env.RAZORPAY_TEST_KEY_ID, 80),
+    keySecret: String(process.env.RAZORPAY_LIVE_KEY_SECRET || process.env.RAZORPAY_TEST_KEY_SECRET || "").trim(),
+  };
+}
+
+function razorpayAuth() {
+  const env = envRazorpay();
+  return {
+    keyId: store.settings.payments.keyId || env.keyId,
+    keySecret: secrets.keySecret || env.keySecret,
+  };
+}
+
+function razorpayReady() {
+  const auth = razorpayAuth();
+  return Boolean(auth.keyId && auth.keySecret && (store.settings.payments.razorpayEnabled || envRazorpay().keyId));
+}
+
 loadEnvFile(".env.local");
+loadEnvFile(path.join(ROOT, "..", ".env.local"));
 
 function writeStore(next) {
   store = next;
@@ -211,20 +232,22 @@ async function unlockSecrets() {
     console.error("Could not unlock saved secrets:", err.message);
   }
 
-  const envKeyId = cleanText(
-    process.env.RAZORPAY_LIVE_KEY_ID || process.env.RAZORPAY_TEST_KEY_ID,
-    80
-  );
-  const envKeySecret = String(
-    process.env.RAZORPAY_LIVE_KEY_SECRET || process.env.RAZORPAY_TEST_KEY_SECRET || ""
-  ).trim();
-  if (envKeyId && envKeySecret && (!store.settings.payments.keyId || !secrets.keySecret)) {
+  const env = envRazorpay();
+  if (env.keyId && env.keySecret && (!store.settings.payments.keyId || !secrets.keySecret)) {
     const next = JSON.parse(JSON.stringify(store));
-    next.settings.payments.keyId = envKeyId;
+    next.settings.payments.keyId = env.keyId;
     next.settings.payments.razorpayEnabled = true;
-    next.settings.payments.keySecret = await protectSecret(envKeySecret);
+    next.settings.payments.keySecret = await protectSecret(env.keySecret);
     writeStore(next);
-    secrets.keySecret = envKeySecret;
+    secrets.keySecret = env.keySecret;
+  } else if (env.keyId && env.keySecret) {
+    secrets.keySecret = secrets.keySecret || env.keySecret;
+    if (!store.settings.payments.razorpayEnabled) {
+      const next = JSON.parse(JSON.stringify(store));
+      next.settings.payments.razorpayEnabled = true;
+      if (!next.settings.payments.keyId) next.settings.payments.keyId = env.keyId;
+      writeStore(next);
+    }
   }
 }
 
@@ -249,7 +272,8 @@ function publicState() {
   delete payments.keySecret;
   delete payments.razorpayWebhookSecret;
   delete webhook.secret;
-  payments.keySecretSet = Boolean(secrets.keySecret);
+  payments.keySecretSet = Boolean(secrets.keySecret || envRazorpay().keySecret);
+  payments.razorpayEnabled = Boolean(payments.razorpayEnabled || razorpayReady());
   payments.razorpayWebhookSecretSet = Boolean(secrets.razorpayWebhookSecret);
   webhook.secretSet = Boolean(secrets.webhookSecret);
   return {
@@ -598,8 +622,7 @@ function upiUrl(vpa, name, amount, note) {
 }
 
 async function razorpayRequest(pathname, method, body) {
-  const keyId = store.settings.payments.keyId;
-  const keySecret = secrets.keySecret;
+  const { keyId, keySecret } = razorpayAuth();
   if (!keyId || !keySecret) {
     throw Object.assign(new Error("Add the Razorpay key id and key secret first"), { status: 400 });
   }
@@ -633,13 +656,13 @@ async function makePaymentQr(epc) {
   const amount = priceFor(product);
   const payments = store.settings.payments;
   const configuredMinutes = payments.qrValidMin || 5;
-  const minutes = payments.razorpayEnabled ? Math.max(16, configuredMinutes) : configuredMinutes;
+  const minutes = razorpayReady() ? Math.max(16, configuredMinutes) : configuredMinutes;
   const expiresAt = new Date(Date.now() + minutes * 60000).toISOString();
   let provider = "upi";
   let image = "";
   let link = "";
 
-  if (payments.razorpayEnabled) {
+  if (razorpayReady()) {
     const created = await razorpayRequest("/v1/payments/qr_codes", "POST", {
       type: "upi_qr",
       name: payments.nameOnQr || "BeautyPOD",
@@ -850,7 +873,35 @@ async function handle(req, res) {
       const body = await readJson(req);
       return send(res, 200, await counter.take(cleanText(body.epc, 64)));
     }
-    if (route === "POST /api/counter/paid") return send(res, 200, counter.markPaid());
+    if (route === "POST /api/counter/paid") {
+      const body = await readJson(req);
+      const current = counter.snapshot();
+      if (current.screen === "pay") return send(res, 200, counter.markPaid());
+      const epc = cleanText(body.epc, 64).toUpperCase();
+      const product = epc ? productByEpc(epc) : null;
+      if (product) {
+        recordPaidSale(epc, cleanText(body.linkId, 80), cleanText(body.provider, 20) || "upi");
+        return send(res, 200, {
+          screen: "thanks",
+          unknownEpc: "",
+          message: "",
+          reader: current.reader,
+          product: {
+            epc,
+            name: product.name,
+            category: product.category || "",
+            photo: product.photo || "",
+            amount: priceFor(product),
+            image: "",
+            provider: cleanText(body.provider, 20),
+            expiresAt: "",
+            message: "",
+            canConfirm: false,
+          },
+        });
+      }
+      return send(res, 200, current);
+    }
     if (route === "POST /api/counter/dismiss") return send(res, 200, counter.cancelSale());
     if (route === "GET /api/state") return send(res, 200, publicState());
     if (route === "POST /api/login") {
@@ -933,6 +984,33 @@ async function handle(req, res) {
       const body = await readJson(req);
       return send(res, 200, await makePaymentQr(cleanText(body.epc, 64).toUpperCase()));
     }
+    if (route === "GET /api/payments/status") {
+      const linkId = cleanText(url.searchParams.get("id"), 80);
+      const epc = cleanText(url.searchParams.get("epc"), 64).toUpperCase();
+      if (!linkId) return send(res, 400, { error: "Payment link id is required" });
+      const data = await razorpayRequest(`/v1/payment_links/${encodeURIComponent(linkId)}`, "GET");
+      const status = data.status || "";
+      if (status === "paid" && epc) {
+        const known = store.paymentLinks.find((item) => item.id === linkId);
+        if (!known) {
+          const next = JSON.parse(JSON.stringify(store));
+          next.paymentLinks.unshift({
+            id: linkId,
+            epc,
+            amount: priceFor(productByEpc(epc) || { price: 0 }),
+            status: "created",
+            createdAt: new Date().toISOString(),
+          });
+          writeStore(next);
+        }
+        try {
+          if (!counter.confirmPayment(linkId)) recordPaidSale(epc, linkId, "razorpay");
+        } catch (err) {
+          if (err.status !== 409) throw err;
+        }
+      }
+      return send(res, 200, { status, paid: status === "paid" });
+    }
     if (req.method === "GET" && url.pathname.startsWith("/photos/")) {
       const name = path.basename(url.pathname);
       if (!/^[0-9A-F]+\.(jpg|png|webp)$/i.test(name)) return send(res, 404, { error: "Not found" });
@@ -993,7 +1071,7 @@ function mergeKnownTags() {
 
 async function createCheckoutQr(product, amount) {
   const payments = store.settings.payments;
-  if (payments.razorpayEnabled && payments.keyId && secrets.keySecret) {
+  if (razorpayReady()) {
     const link = await razorpayRequest("/v1/payment_links", "POST", {
       amount: Math.round(amount * 100),
       currency: "INR",

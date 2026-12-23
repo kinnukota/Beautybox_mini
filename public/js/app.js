@@ -27,6 +27,11 @@
     settingsPainted: false,
     usbPhase: "idle",
     persistTimer: 0,
+    localSale: null,
+    saleStartedAt: 0,
+    saleReturnedAt: 0,
+    payWatchTimer: 0,
+    thanksTimer: 0,
     counterScreen: "home",
     lastPaymentEpc: "",
     unknownAt: new Map(),
@@ -161,6 +166,9 @@
     },
 
     async commitEvent(event) {
+      if (event.type === "removed" && app.tabletMode) {
+        SB.sale.startCheckout(app, event.epc);
+      }
       try {
         const body = { type: event.type, epc: event.epc };
         if (app.state.settings.location.includeGps && app.gps) body.gps = app.gps;
@@ -170,7 +178,7 @@
           SB.beep(event.type === "added" ? 988 : 440, 0.12);
         }
         if (event.type === "unknown") app.pendingUnknown = event.epc;
-        if (event.type === "removed" && !(app.tabletMode && app.usbPhase === "learning")) {
+        if (event.type === "removed" && !app.tabletMode) {
           SB.api("/api/counter/take", {
             method: "POST",
             body: JSON.stringify({ epc: event.epc }),
@@ -215,9 +223,7 @@
         }
         await app.commitEvent(event);
       }
-      if (app.tabletMode && classified.ok && app.counterScreen === "pay" && app.lastPaymentEpc === classified.epc) {
-        SB.api("/api/counter/dismiss", { method: "POST", body: "{}" }).catch(() => {});
-      }
+      if (app.tabletMode && classified.ok) SB.sale.noteReturn(app, classified.epc);
       app.refresh();
       if (app.tabletMode) SB.kiosk.paintBanner(app);
     },
@@ -565,10 +571,12 @@
 
       SB.$("pay-close").onclick = () => { SB.$("pay").hidden = true; };
       SB.$("sale-paid").onclick = async () => {
+        if (app.tabletMode) return SB.sale.confirmPaid(app);
         try { await SB.api("/api/counter/paid", { method: "POST", body: "{}" }); }
         catch (err) { SB.toast(err.message); }
       };
       SB.$("sale-dismiss").onclick = async () => {
+        if (app.tabletMode) return SB.sale.dismiss(app);
         try { await SB.api("/api/counter/dismiss", { method: "POST", body: "{}" }); }
         catch (err) { SB.toast(err.message); }
       };
@@ -614,7 +622,8 @@
       try {
         const response = await fetch("/api/counter", { cache: "no-store" });
         if (!response.ok) return;
-        SB.sale.render(app, await response.json());
+        const data = await response.json();
+        SB.sale.render(app, SB.sale.holdLocal(app, data));
       } catch {
         /* The page stays on the banner until the local server answers. */
       }
@@ -627,6 +636,7 @@
       try {
         app.state = SB.asState(await SB.api("/api/state"), app.state);
         await SB.storage.restore(app);
+        await SB.storage.restorePayments(app);
       } catch {
         SB.$("kiosk-note").hidden = false;
         SB.$("kiosk-note").textContent = "SmartBox could not reach its local server.";
