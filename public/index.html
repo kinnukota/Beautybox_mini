@@ -333,7 +333,7 @@
                 <label>Name on QR<input class="field" id="rzp-name" autocomplete="off"></label>
                 <label>Payment timer (min)<input class="field" id="rzp-mins" inputmode="numeric"></label>
               </div>
-              <p class="help">Direct UPI shows this timer, but a UPI QR cannot be revoked. Razorpay requires at least 15 minutes; SmartBox adds a one-minute buffer.</p>
+              <p class="help">The checkout QR stays valid for 2 minutes. After payment is confirmed, the thank you screen appears.</p>
               <div class="reader-actions">
                 <button type="button" class="btn-primary" data-save="razorpay">Save</button>
                 <button type="button" class="btn-line" id="check-keys">Check keys</button>
@@ -476,6 +476,7 @@
       <p id="sale-epc" class="sale-epc"></p>
       <p id="sale-amount" class="pay-amount">₹0.00</p>
       <img id="sale-qr" alt="Payment QR code">
+      <p id="sale-timer" class="sale-timer">QR valid for 02:00</p>
       <p id="sale-msg" class="help"></p>
       <div class="sale-actions">
         <button type="button" class="btn-primary" id="sale-paid" hidden>Payment received</button>

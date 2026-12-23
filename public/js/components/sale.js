@@ -1,6 +1,21 @@
 (function (SB) {
   const THANKS_MS = 5500;
   const RETURN_MS = 1500;
+  const QR_VALID_MS = 120000;
+
+  function qrExpiry() {
+    return new Date(Date.now() + QR_VALID_MS).toISOString();
+  }
+
+  function timerLabel(expiresAt) {
+    const remaining = Date.parse(expiresAt || "") - Date.now();
+    if (!Number.isFinite(remaining)) return "QR valid for 02:00";
+    if (remaining <= 0) return "QR expired";
+    const total = Math.ceil(remaining / 1000);
+    const mm = String(Math.floor(total / 60)).padStart(2, "0");
+    const ss = String(total % 60).padStart(2, "0");
+    return `QR valid for ${mm}:${ss}`;
+  }
 
   function snapshotFromProduct(app, product, extra) {
     return {
@@ -18,7 +33,7 @@
         image: "",
         provider: "",
         linkId: "",
-        expiresAt: "",
+        expiresAt: qrExpiry(),
         poll: false,
         message: "Preparing the QR…",
         canConfirm: false,
@@ -105,15 +120,16 @@
         qr.removeAttribute("src");
       }
 
-      const expiresAt = Date.parse(product.expiresAt || "");
-      const remaining = expiresAt - Date.now();
-      const timerText = Number.isFinite(expiresAt)
-        ? remaining > 0
-          ? `Payment timer ${String(Math.floor(remaining / 60000)).padStart(2, "0")}:${String(Math.floor((remaining % 60000) / 1000)).padStart(2, "0")}`
-          : "Payment timer ended"
-        : "";
-      SB.$("sale-msg").textContent = [product.message, timerText].filter(Boolean).join(" · ");
+      const timer = SB.$("sale-timer");
+      const remaining = Date.parse(product.expiresAt || "") - Date.now();
+      timer.hidden = false;
+      timer.textContent = timerLabel(product.expiresAt);
+      timer.classList.toggle("ended", Number.isFinite(remaining) && remaining <= 0);
+      SB.$("sale-msg").textContent = product.message || "";
       SB.$("sale-paid").hidden = !product.canConfirm;
+      if (app.tabletMode && Number.isFinite(remaining) && remaining <= 0) {
+        SB.sale.expire(app);
+      }
     },
 
     holdLocal(app, data) {
@@ -175,6 +191,7 @@
         }
         if (taken && taken.product && (taken.screen === "pay" || taken.screen === "thanks")) {
           if (localPhoto) taken.product.photoSrc = localPhoto;
+          if (!taken.product.expiresAt) taken.product.expiresAt = app.localSale.product.expiresAt || qrExpiry();
           app.localSale = taken;
         }
       } catch (err) {
@@ -191,7 +208,7 @@
             app.localSale.product.image = qr.image || "";
             app.localSale.product.provider = qr.provider || "";
             app.localSale.product.linkId = qr.link || qr.linkId || "";
-            app.localSale.product.expiresAt = qr.expiresAt || "";
+            app.localSale.product.expiresAt = qr.expiresAt || app.localSale.product.expiresAt || qrExpiry();
             app.localSale.product.poll = qr.provider === "razorpay";
             app.localSale.product.canConfirm = qr.provider === "upi";
             app.localSale.product.message = qr.provider === "upi"
@@ -216,6 +233,11 @@
       app.payWatchTimer = setInterval(async () => {
         if (!app.localSale || app.localSale.screen !== "pay") {
           clearInterval(app.payWatchTimer);
+          return;
+        }
+        const expiresAt = Date.parse(app.localSale.product.expiresAt || "");
+        if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+          SB.sale.expire(app);
           return;
         }
         try {
@@ -267,6 +289,35 @@
       SB.sale.finishPaid(app);
     },
 
+    async expire(app) {
+      if (!app.localSale || app.localSale.screen !== "pay" || app.saleExpiring) return;
+      app.saleExpiring = true;
+      const linkId = app.localSale.product && app.localSale.product.linkId;
+      clearInterval(app.payWatchTimer);
+      const qr = SB.$("sale-qr");
+      qr.hidden = true;
+      qr.removeAttribute("src");
+      const timer = SB.$("sale-timer");
+      if (timer) {
+        timer.hidden = false;
+        timer.textContent = "QR expired";
+        timer.classList.add("ended");
+      }
+      SB.$("sale-msg").textContent = "Payment timer ended. Take the product again to get a new QR.";
+      try {
+        if (linkId) {
+          await SB.api("/api/payments/cancel", {
+            method: "POST",
+            body: JSON.stringify({ linkId }),
+          });
+        }
+      } catch {
+        /* The kiosk still closes the expired QR. */
+      }
+      await SB.sale.dismiss(app);
+      app.saleExpiring = false;
+    },
+
     async dismiss(app) {
       clearInterval(app.payWatchTimer);
       clearTimeout(app.thanksTimer);
@@ -290,7 +341,14 @@
     },
 
     updatePayTimer(app) {
-      if (app.localSale && app.localSale.screen === "pay") SB.sale.render(app, app.localSale);
+      if (app.localSale && app.localSale.screen === "pay") {
+        const remaining = Date.parse(app.localSale.product.expiresAt || "") - Date.now();
+        if (Number.isFinite(remaining) && remaining <= 0) {
+          SB.sale.expire(app);
+          return;
+        }
+        SB.sale.render(app, app.localSale);
+      }
       if (SB.$("pay").hidden || !app.lastPayment) return;
       const left = new Date(app.lastPayment.expiresAt).getTime() - Date.now();
       SB.$("pay-timer").textContent = left > 0

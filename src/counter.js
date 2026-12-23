@@ -7,6 +7,7 @@ const MISSING_MS = 2500;
 const LEARN_MS = 2000;
 const RETURN_MS = 1500;
 const THANKS_MS = 5500;
+const QR_VALID_MS = 120000;
 
 function createCounter(deps) {
   const tags = new Map();
@@ -67,6 +68,7 @@ function createCounter(deps) {
             amount: sale.amount,
             image: sale.image,
             provider: sale.provider,
+            linkId: sale.linkId || "",
             expiresAt: sale.expiresAt || "",
             message: sale.message,
             canConfirm: sale.screen === "pay" && sale.canConfirm,
@@ -156,10 +158,15 @@ function createCounter(deps) {
       sale.image = qr.image || "";
       sale.provider = qr.provider || "";
       sale.linkId = qr.linkId || "";
-      sale.expiresAt = qr.expiresAt || "";
+      sale.expiresAt = qr.expiresAt || new Date(Date.now() + QR_VALID_MS).toISOString();
       sale.poll = Boolean(qr.poll);
       sale.canConfirm = Boolean(qr.canConfirm);
       sale.message = qr.message || "Scan to pay";
+      clearTimeout(saleTimer);
+      const expiresIn = Date.parse(sale.expiresAt) - Date.now();
+      saleTimer = setTimeout(() => {
+        if (sale && sale.epc === id && sale.screen === "pay") cancelSale();
+      }, Number.isFinite(expiresIn) ? Math.min(QR_VALID_MS, Math.max(0, expiresIn)) : QR_VALID_MS);
       if (sale.linkId && deps.paymentSettled && deps.paymentSettled(sale.linkId)) markPaid();
       else if (sale.poll && sale.linkId) watchPayment(sale.linkId, id);
     } catch (err) {

@@ -35,7 +35,7 @@
         ? "Saved on this PC"
         : "Razorpay webhook signing secret";
       SB.$("rzp-name").value = s.payments.nameOnQr || "BeautyPOD";
-      SB.$("rzp-mins").value = s.payments.qrValidMin || 5;
+      SB.$("rzp-mins").value = 2;
       SB.$("upi-name-label").textContent = s.payments.nameOnQr || "BeautyPOD";
       SB.$("wh-url").value = s.webhook.url || "";
       SB.$("wh-secret").value = "";

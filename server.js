@@ -64,7 +64,7 @@ function defaultStore() {
         keySecret: "",
         razorpayWebhookSecret: "",
         nameOnQr: "BeautyPOD",
-        qrValidMin: 5,
+        qrValidMin: 2,
         upiId: "",
       },
       reader: {
@@ -655,8 +655,8 @@ async function makePaymentQr(epc) {
   if (!product) throw Object.assign(new Error("That tag is not in the catalogue"), { status: 404 });
   const amount = priceFor(product);
   const payments = store.settings.payments;
-  const configuredMinutes = payments.qrValidMin || 5;
-  const minutes = razorpayReady() ? Math.max(16, configuredMinutes) : configuredMinutes;
+  const minutes = 2;
+  const razorpayCloseBy = Math.floor(Date.now() / 1000) + Math.max(120, minutes * 60);
   const expiresAt = new Date(Date.now() + minutes * 60000).toISOString();
   let provider = "upi";
   let image = "";
@@ -670,7 +670,7 @@ async function makePaymentQr(epc) {
       fixed_amount: true,
       payment_amount: Math.round(amount * 100),
       description: product.name,
-      close_by: Math.floor(Date.now() / 1000) + minutes * 60,
+      close_by: razorpayCloseBy,
     });
     provider = "razorpay";
     image = created.image_url || "";
@@ -895,6 +895,7 @@ async function handle(req, res) {
             image: "",
             provider: cleanText(body.provider, 20),
             expiresAt: "",
+            linkId: cleanText(body.linkId, 80),
             message: "",
             canConfirm: false,
           },
@@ -902,7 +903,16 @@ async function handle(req, res) {
       }
       return send(res, 200, current);
     }
-    if (route === "POST /api/counter/dismiss") return send(res, 200, counter.cancelSale());
+    if (route === "POST /api/counter/dismiss") {
+      const current = counter.snapshot();
+      if (current.product && current.product.linkId) cancelPaymentLink(current.product.linkId);
+      return send(res, 200, counter.cancelSale());
+    }
+    if (route === "POST /api/payments/cancel") {
+      const body = await readJson(req);
+      await cancelPaymentLink(cleanText(body.linkId, 80));
+      return send(res, 200, { ok: true });
+    }
     if (route === "GET /api/state") return send(res, 200, publicState());
     if (route === "POST /api/login") {
       const body = await readJson(req);
@@ -1079,7 +1089,7 @@ async function createCheckoutQr(product, amount) {
       description: `Beauty Box: ${product.name}`.slice(0, 255),
       notify: { sms: false, email: false },
       reminder_enable: false,
-      expire_by: Math.floor(Date.now() / 1000) + Math.max(16, payments.qrValidMin || 5) * 60,
+      expire_by: Math.floor(Date.now() / 1000) + 16 * 60,
       notes: { epc: product.epc, product: product.name },
     });
     if (!link.id) throw Object.assign(new Error("Razorpay did not return a payment link id"), { status: 502 });
@@ -1101,6 +1111,7 @@ async function createCheckoutQr(product, amount) {
       linkId: link.id,
       poll: !webhookConfirmation,
       canConfirm: false,
+      expiresAt: new Date(Date.now() + 2 * 60000).toISOString(),
       message: webhookConfirmation
         ? "Scan to pay. Waiting for Razorpay to confirm your payment."
         : "Scan to pay. The screen continues when Razorpay confirms it.",
@@ -1130,6 +1141,15 @@ async function createCheckoutQr(product, amount) {
 async function paymentLinkStatus(linkId) {
   const data = await razorpayRequest(`/v1/payment_links/${encodeURIComponent(linkId)}`, "GET");
   return data.status;
+}
+
+async function cancelPaymentLink(linkId) {
+  if (!linkId || !razorpayReady()) return;
+  try {
+    await razorpayRequest(`/v1/payment_links/${encodeURIComponent(linkId)}/cancel`, "POST");
+  } catch (err) {
+    console.error("Could not cancel payment link:", err.message);
+  }
 }
 
 const counter = createCounter({
