@@ -320,7 +320,7 @@
       app.usbReader.on("raw", (line) => app.logRaw(`USB ${line}`));
       app.usbReader.on("status", (status) => {
         if (status && status.label) app.readerInfo.device = status.label;
-        if (status && status.connected) app.usbPhase = "watching";
+        if (status && status.connected && app.usbPhase === "idle") app.usbPhase = "learning";
         app.refresh();
         SB.kiosk.paintBanner(app);
       });
@@ -342,7 +342,7 @@
         SB.kiosk.paintBanner(app);
         app.refresh();
         app.syncReaderScan();
-      }, 2000);
+      }, 3000);
       SB.toast("USB reader connected");
       app.refresh();
       SB.kiosk.paintBanner(app);

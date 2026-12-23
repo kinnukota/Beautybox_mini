@@ -191,7 +191,7 @@
         await SB.storage.restorePayments(app);
         let taken = await takeOnce();
         if (!taken || taken.screen !== "pay" || !taken.product || !taken.product.image) {
-          await SB.storage.restore(app, { force: true, photos: true });
+          await SB.storage.restore(app, { photos: true });
           await SB.storage.restorePayments(app);
           taken = await takeOnce();
         }
@@ -201,7 +201,7 @@
           SB.sale.render(app, taken);
           return;
         }
-        if (taken && taken.product && (taken.screen === "pay" || taken.screen === "thanks")) {
+        if (taken && taken.screen === "pay" && taken.product && taken.product.epc === epc) {
           if (localPhoto) taken.product.photoSrc = localPhoto;
           if (!taken.product.expiresAt) taken.product.expiresAt = app.localSale.product.expiresAt || qrExpiry();
           if (taken.product.linkId && taken.product.provider === "razorpay") taken.product.poll = true;
@@ -261,7 +261,7 @@
           const status = await SB.api(`/api/payments/status?id=${id}&epc=${epc}`);
           if (status.paid) SB.sale.finishPaid(app);
         } catch (err) {
-          if (app.localSale && app.localSale.product) {
+          if (app.localSale && app.localSale.product && !app.localSale.product.image) {
             app.localSale.product.message = err.message;
             SB.sale.render(app, app.localSale);
           }
@@ -290,6 +290,9 @@
           linkId: product.linkId,
           provider: product.provider,
         }),
+      }).then(() => SB.api("/api/state")).then((updated) => {
+        app.state = SB.asState(updated, app.state);
+        SB.storage.schedule(app);
       }).catch(() => {});
       clearTimeout(app.thanksTimer);
       app.thanksTimer = setTimeout(() => {
@@ -365,10 +368,21 @@
       }
     },
 
+    restoreFalseRemoval(app, epc) {
+      if (!app.model.inBox.includes(epc)) app.model.inBox.push(epc);
+      app.model.lastSeen[epc] = Date.now();
+      delete app.model.cooldown[epc];
+      app.pendingRemovals = app.pendingRemovals.filter((id) => id !== epc);
+      SB.sale.dismiss(app);
+    },
+
     noteReturn(app, epc) {
       if (!app.tabletMode || !app.localSale || app.localSale.screen !== "pay") return false;
       if (!app.localSale.product || app.localSale.product.epc !== epc) return false;
-      if (Date.now() - (app.saleStartedAt || 0) < 2000) return true;
+      if (Date.now() - (app.saleStartedAt || 0) < 2500) {
+        SB.sale.restoreFalseRemoval(app, epc);
+        return true;
+      }
       if (!app.saleReturnedAt) app.saleReturnedAt = Date.now();
       if (Date.now() - app.saleReturnedAt >= RETURN_MS) SB.sale.dismiss(app);
       return true;

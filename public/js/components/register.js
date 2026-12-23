@@ -66,7 +66,7 @@
           }
           if (app.pendingUnknown === epc) app.pendingUnknown = "";
           SB.$("kiosk-note").hidden = true;
-          SB.storage.schedule(app);
+          await SB.storage.persist(app);
           SB.toast("Product saved");
           app.showView("catalogue");
         } catch (err) {
@@ -79,7 +79,7 @@
         app.state = SB.asState(await SB.api(`/api/products/${epc}`, { method: "DELETE" }), app.state);
         app.model.inBox = app.model.inBox.filter((id) => id !== epc);
         delete app.model.lastSeen[epc];
-        SB.storage.schedule(app);
+        await SB.storage.persist(app);
         SB.toast("Product deleted");
         app.showView("catalogue");
       };

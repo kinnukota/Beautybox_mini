@@ -124,18 +124,36 @@
       const withPhotos = !options || options.photos !== false;
       const local = await localGet("snapshot").catch(() => null);
       if (!local || !Array.isArray(local.products) || !local.products.length) return;
-      const serverEpcs = new Set((app.state.products || []).map((item) => item.epc));
-      const localHasMore = local.products.some((item) => !serverEpcs.has(item.epc))
-        || local.products.length > (app.state.products || []).length
-        || local.products.some((item) => {
-          const current = (app.state.products || []).find((row) => row.epc === item.epc);
-          return current && Number(current.stock) !== Number(item.stock);
+      const serverProducts = app.state.products || [];
+      const serverByEpc = new Map(serverProducts.map((item) => [item.epc, item]));
+      const merged = [];
+      const seen = new Set();
+      local.products.forEach((item) => {
+        const current = serverByEpc.get(item.epc);
+        if (!current) {
+          merged.push(item);
+          seen.add(item.epc);
+          return;
+        }
+        const localAt = Date.parse(item.updatedAt || "") || 0;
+        const serverAt = Date.parse(current.updatedAt || "") || 0;
+        merged.push(serverAt > localAt ? current : item);
+        seen.add(item.epc);
+      });
+      serverProducts.forEach((item) => {
+        if (!seen.has(item.epc)) merged.push(item);
+      });
+      const localHasMore = merged.some((item) => !serverByEpc.has(item.epc))
+        || merged.length !== serverProducts.length
+        || merged.some((item) => {
+          const current = serverByEpc.get(item.epc);
+          return current && (Number(current.stock) !== Number(item.stock) || current.name !== item.name || Number(current.price) !== Number(item.price));
         });
       const localUpi = local.settings && local.settings.payments && local.settings.payments.upiId;
       if (!force && !localHasMore && app.state.settings.payments.upiId === localUpi) return;
       app.state = SB.asState(await SB.api("/api/restore", {
         method: "POST",
-        body: JSON.stringify({ settings: local.settings, products: local.products }),
+        body: JSON.stringify({ settings: local.settings, products: merged }),
       }), app.state);
       if (!withPhotos) return;
       for (const product of app.state.products) {

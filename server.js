@@ -739,17 +739,21 @@ function restoreObject(data) {
   next.settings.payments.razorpayWebhookSecret = keepRazorpayWebhookSecret;
   next.settings.webhook.secret = keepWebhook;
   next.settings.staff = keepStaff;
-  next.products = data.products.map((product) => ({
-    epc: cleanText(product.epc, 64).toUpperCase(),
-    name: cleanText(product.name, 80),
-    category: cleanText(product.category, 40),
-    price: Math.max(0, num(product.price, 0)),
-    stock: Number.isInteger(product.stock) && product.stock >= 0 ? product.stock : 1,
-    locationPrices: product.locationPrices || {},
-    photo: null,
-    createdAt: product.createdAt || new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  })).filter((product) => /^[0-9A-F]+$/.test(product.epc) && product.name);
+  next.products = data.products.map((product) => {
+    const epc = cleanText(product.epc, 64).toUpperCase();
+    const existing = next.products.find((item) => item.epc === epc);
+    return {
+      epc,
+      name: cleanText(product.name, 80),
+      category: cleanText(product.category, 40),
+      price: Math.max(0, num(product.price, 0)),
+      stock: Number.isInteger(product.stock) && product.stock >= 0 ? product.stock : 1,
+      locationPrices: product.locationPrices || {},
+      photo: product.photo || (existing && existing.photo) || null,
+      createdAt: product.createdAt || (existing && existing.createdAt) || new Date().toISOString(),
+      updatedAt: product.updatedAt || new Date().toISOString(),
+    };
+  }).filter((product) => /^[0-9A-F]+$/.test(product.epc) && product.name);
   writeStore(next);
 }
 
@@ -998,8 +1002,7 @@ async function handle(req, res) {
       const linkId = cleanText(url.searchParams.get("id"), 80);
       const epc = cleanText(url.searchParams.get("epc"), 64).toUpperCase();
       if (!linkId) return send(res, 400, { error: "Payment link id is required" });
-      const data = await razorpayRequest(`/v1/payment_links/${encodeURIComponent(linkId)}`, "GET");
-      const status = data.status || "";
+      const status = await paymentLinkStatus(linkId);
       if (status === "paid" && epc) {
         const known = store.paymentLinks.find((item) => item.id === linkId);
         if (!known) {
@@ -1139,6 +1142,12 @@ async function createCheckoutQr(product, amount) {
 }
 
 async function paymentLinkStatus(linkId) {
+  if (String(linkId || "").startsWith("qr_")) {
+    const data = await razorpayRequest(`/v1/payments/qr_codes/${encodeURIComponent(linkId)}`, "GET");
+    if (data.status === "closed" && data.close_reason === "paid") return "paid";
+    if (Number(data.payments_amount_received) > 0 || Number(data.payments_count_received) > 0) return "paid";
+    return data.status || "";
+  }
   const data = await razorpayRequest(`/v1/payment_links/${encodeURIComponent(linkId)}`, "GET");
   return data.status;
 }

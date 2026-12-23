@@ -20,6 +20,8 @@ function createCounter(deps) {
   let inbox = [];
   let pollTimer = null;
   let idleTimer = null;
+  let burstStopTimer = null;
+  let scanPeriod = 0;
   let missingTimer = null;
   let stallTimer = null;
   let readerParams = null;
@@ -149,7 +151,10 @@ function createCounter(deps) {
 
   async function beginSale(epc) {
     const id = String(epc || "").toUpperCase();
-    if (sale && (sale.screen === "pay" || sale.screen === "thanks")) return snapshot();
+    if (sale && (sale.screen === "pay" || sale.screen === "thanks")) {
+      if (sale.epc === id) return snapshot();
+      cancelSale();
+    }
     const product = deps.productFor(id);
     if (!product) {
       sale = { screen: "unknown", epc: id, at: Date.now() };
@@ -350,8 +355,13 @@ function createCounter(deps) {
     inbox = [];
     await writeFrame(rcp.setParamsFrame(next));
     await waitFrame((item) => item.type === "ack" && item.cid1 === 0x81, 800);
+    const confirmed = await loadParams();
+    if (confirmed && confirmed[9] === workMode) {
+      readerParams = confirmed;
+      return true;
+    }
     readerParams = next;
-    return true;
+    return Boolean(confirmed);
   }
 
   function stopIdleScan() {
@@ -359,48 +369,23 @@ function createCounter(deps) {
     idleTimer = null;
   }
 
-  function scanOnce() {
+  function stopBurst() {
+    clearTimeout(burstStopTimer);
+    burstStopTimer = null;
     if (!port || !port.isOpen) return;
+    port.write(rcp.stopAutoInventoryFrame(), () => {});
+  }
+
+  function runBurst() {
+    if (!port || !port.isOpen) return;
+    clearTimeout(burstStopTimer);
+    port.write(rcp.stopAutoInventoryFrame(), () => {});
     port.write(rcp.identifyMultipleFrame(), () => {});
+    port.write(rcp.startAutoInventoryFrame(), () => {});
+    burstStopTimer = setTimeout(stopBurst, reader.inventory === "idle" ? 280 : 420);
   }
 
-  function needsActiveScan() {
-    if (phase === "learning") return true;
-    if (sale && (sale.screen === "pay" || sale.screen === "thanks" || sale.screen === "unknown")) return true;
-    return presentCount() > 0;
-  }
-
-  async function startInventory() {
-    if (!port || !port.isOpen) return;
-    if (reader.inventory === "active" || reader.inventory === "polling") return;
-    stopIdleScan();
-    clearInterval(pollTimer);
-    pollTimer = null;
-    reader.inventory = "starting";
-    try {
-      if (await applyWorkMode(0x02)) {
-        reader.inventory = "active";
-        reader.error = "";
-        return;
-      }
-    } catch (err) {
-      reader.error = err.message;
-    }
-    const frame = rcp.startAutoInventoryFrame();
-    pollTimer = setInterval(() => {
-      if (port && port.isOpen) {
-        port.write(frame, () => {});
-      }
-    }, 250);
-    reader.inventory = "polling";
-  }
-
-  async function pauseInventory() {
-    if (!port || !port.isOpen) return;
-    if (reader.inventory === "idle") return;
-    stopIdleScan();
-    clearInterval(pollTimer);
-    pollTimer = null;
+  async function holdCommandMode() {
     try {
       await writeFrame(rcp.stopAutoInventoryFrame());
     } catch (err) {
@@ -411,9 +396,38 @@ function createCounter(deps) {
     } catch (err) {
       reader.error = err.message;
     }
-    reader.inventory = "idle";
-    scanOnce();
-    idleTimer = setInterval(scanOnce, 1500);
+  }
+
+  function setScanLoop(period, mode) {
+    if (reader.inventory === mode && scanPeriod === period && pollTimer) return;
+    stopIdleScan();
+    clearInterval(pollTimer);
+    scanPeriod = period;
+    reader.inventory = mode;
+    runBurst();
+    pollTimer = setInterval(runBurst, period);
+  }
+
+  function needsActiveScan() {
+    if (phase === "learning") return true;
+    if (sale && (sale.screen === "pay" || sale.screen === "thanks" || sale.screen === "unknown")) return true;
+    return presentCount() > 0;
+  }
+
+  async function startInventory() {
+    if (!port || !port.isOpen) return;
+    if (reader.inventory === "watch" && pollTimer) return;
+    reader.inventory = "starting";
+    await holdCommandMode();
+    setScanLoop(800, "watch");
+    reader.error = "";
+  }
+
+  async function pauseInventory() {
+    if (!port || !port.isOpen) return;
+    if (reader.inventory === "idle" && pollTimer) return;
+    await holdCommandMode();
+    setScanLoop(1600, "idle");
   }
 
   function syncInventory() {
@@ -455,6 +469,7 @@ function createCounter(deps) {
         reader.error = error.message;
       });
       port.on("close", () => {
+        stopBurst();
         reader.connected = false;
         reader.inventory = "off";
         phase = "idle";
@@ -473,6 +488,8 @@ function createCounter(deps) {
       }
       readerParams = null;
       reader.inventory = "off";
+      scanPeriod = 0;
+      await holdCommandMode();
       await startInventory();
       arm();
     } catch (err) {
@@ -494,6 +511,7 @@ function createCounter(deps) {
   }
 
   function stop() {
+    stopBurst();
     stopIdleScan();
     clearInterval(pollTimer);
     clearInterval(missingTimer);

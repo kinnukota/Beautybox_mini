@@ -64,6 +64,8 @@
     let inbox = [];
     let pollTimer = 0;
     let idleTimer = 0;
+    let burstStopTimer = 0;
+    let scanPeriod = 0;
     let stallTimer = 0;
     let reading = false;
     let connected = false;
@@ -181,8 +183,13 @@
       inbox = [];
       await writeFrame(rcp.setParamsFrame(next));
       await waitFrame((item) => item.type === "ack" && item.cid1 === 0x81, 800);
+      const confirmed = await loadParams();
+      if (confirmed && confirmed[9] === workMode) {
+        readerParams = confirmed;
+        return true;
+      }
       readerParams = next;
-      return true;
+      return Boolean(confirmed);
     }
 
     function stopIdleScan() {
@@ -190,55 +197,59 @@
       idleTimer = 0;
     }
 
-    function scanOnce() {
+    function stopBurst() {
+      clearTimeout(burstStopTimer);
+      burstStopTimer = 0;
       if (!connected) return;
+      writeFrame(rcp.stopAutoInventoryFrame()).catch(() => {});
+    }
+
+    function runBurst() {
+      if (!connected) return;
+      clearTimeout(burstStopTimer);
+      writeFrame(rcp.stopAutoInventoryFrame()).catch(() => {});
       writeFrame(rcp.identifyMultipleFrame()).catch(() => {});
+      writeFrame(rcp.startAutoInventoryFrame()).catch(() => {});
+      burstStopTimer = setTimeout(stopBurst, inventoryMode === "idle" ? 280 : 420);
     }
 
-    async function startInventory() {
-      if (!connected) return;
-      if (inventoryMode === "active" || inventoryMode === "polling") return;
-      stopIdleScan();
-      clearInterval(pollTimer);
-      pollTimer = 0;
-      setStatus({ inventory: "starting" });
-      try {
-        if (await applyWorkMode(0x02)) {
-          inventoryMode = "active";
-          setStatus({ inventory: "active", error: "" });
-          return;
-        }
-      } catch (err) {
-        setStatus({ error: err.message, inventory: "starting" });
-      }
-      const frame = rcp.startAutoInventoryFrame();
-      pollTimer = setInterval(() => {
-        if (connected) writeFrame(frame).catch(() => {});
-      }, 250);
-      inventoryMode = "polling";
-      setStatus({ inventory: "polling", error: "" });
-    }
-
-    async function pauseInventory() {
-      if (!connected) return;
-      if (inventoryMode === "idle") return;
-      stopIdleScan();
-      clearInterval(pollTimer);
-      pollTimer = 0;
+    async function holdCommandMode() {
       try {
         await writeFrame(rcp.stopAutoInventoryFrame());
       } catch {
-        /* Command mode still stops continuous inventory. */
+        /* The next burst still ends with a stop command. */
       }
       try {
         await applyWorkMode(0x01);
       } catch (err) {
         setStatus({ error: err.message });
       }
-      inventoryMode = "idle";
-      setStatus({ inventory: "idle", error: "" });
-      scanOnce();
-      idleTimer = setInterval(scanOnce, 1500);
+    }
+
+    function setScanLoop(period, mode) {
+      if (inventoryMode === mode && scanPeriod === period && pollTimer) return;
+      stopIdleScan();
+      clearInterval(pollTimer);
+      scanPeriod = period;
+      inventoryMode = mode;
+      runBurst();
+      pollTimer = setInterval(runBurst, period);
+      setStatus({ inventory: mode, error: "" });
+    }
+
+    async function startInventory() {
+      if (!connected) return;
+      if (inventoryMode === "watch" && pollTimer) return;
+      setStatus({ inventory: "starting" });
+      await holdCommandMode();
+      setScanLoop(800, "watch");
+    }
+
+    async function pauseInventory() {
+      if (!connected) return;
+      if (inventoryMode === "idle" && pollTimer) return;
+      await holdCommandMode();
+      setScanLoop(1600, "idle");
     }
 
     async function openHid(device) {
@@ -364,16 +375,20 @@
       }
       inventoryMode = "off";
       readerParams = null;
+      scanPeriod = 0;
+      await holdCommandMode();
       await startInventory();
-      setStatus({ connected: true, label, inventory: inventoryMode === "idle" ? "idle" : "active" });
+      setStatus({ connected: true, label, inventory: inventoryMode === "idle" ? "idle" : "watch" });
       return true;
     }
 
     async function disconnect(announce) {
       reading = false;
+      stopBurst();
       connected = false;
       inventoryMode = "off";
       readerParams = null;
+      scanPeriod = 0;
       stopIdleScan();
       clearInterval(pollTimer);
       clearInterval(stallTimer);
