@@ -828,7 +828,7 @@ async function handle(req, res) {
   const route = `${req.method} ${url.pathname}`;
   try {
     await appReady;
-    if (route === "GET /api/health") return send(res, 200, { ok: true });
+    if (route === "GET /api/health") return send(res, 200, { ok: true, hosted: ON_VERCEL });
     if (route === "GET /api/counter") return send(res, 200, counter.snapshot());
     if (route === "POST /api/payments/razorpay/webhook") {
       if (!secrets.razorpayWebhookSecret) {

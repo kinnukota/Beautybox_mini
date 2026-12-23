@@ -1,3 +1,4 @@
+/* Base */
 :root {
   --bg: #101114;
   --card: #17191d;
@@ -83,6 +84,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--teal); outl
 .switch input:checked + span::before { transform: translateX(20px); background: white; }
 .text-btn { background: none; border: 0; color: var(--teal); padding: 0; }
 
+/* Component: Kiosk */
 #kiosk { min-height: 100vh; position: relative; overflow: hidden; color: #102033; }
 .kiosk-bg {
   position: absolute; inset: 0;
@@ -154,6 +156,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--teal); outl
   background: rgba(16, 24, 32, .8); color: white; border-radius: 12px; padding: 10px 14px; font-size: 13px;
 }
 
+/* Component: Overlays */
 .overlay {
   position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
   background: rgba(8, 10, 14, .35); backdrop-filter: blur(8px);
@@ -171,6 +174,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--teal); outl
 .login-actions, .form-actions, .reader-actions, .head-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .login-actions { justify-content: flex-end; }
 
+/* Component: Staff shell */
 #staff { min-height: 100vh; display: flex; }
 .sidebar {
   width: 108px; flex: none; padding: 18px 10px 24px;
@@ -204,6 +208,7 @@ button.pill:hover { background: rgba(255, 255, 255, .05); }
 .pill.warn { border-color: #8a6230; color: #ffd7a8; }
 time { color: var(--muted); }
 
+/* Component: Dashboard */
 .banner {
   display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
   background: #243044; border: 1px solid #3d5874; border-radius: 14px; padding: 12px 14px; margin-bottom: 16px;
@@ -229,6 +234,7 @@ time { color: var(--muted); }
 .payload { margin-top: 10px; background: #101216; border-radius: 10px; padding: 10px; overflow: auto; font-size: 12px; color: #c9d0da; max-height: 180px; }
 .mini-qr { width: 120px; height: 120px; background: white; border-radius: 8px; margin-top: 8px; }
 
+/* Component: Catalogue */
 .search {
   display: flex; align-items: center; gap: 8px; border: 1px solid #3c424b; border-radius: 12px; padding: 4px 12px; margin-bottom: 18px;
 }
@@ -251,6 +257,7 @@ time { color: var(--muted); }
 }
 .fab span { font-size: 22px; line-height: 1; }
 
+/* Component: Register */
 .register-form { max-width: 760px; display: flex; flex-direction: column; }
 .register-form .field { margin-bottom: 8px; }
 .quantity-wrap { margin: 8px 0 14px; }
@@ -274,12 +281,14 @@ time { color: var(--muted); }
 }
 .photo-box img, .photo-box video { width: 100%; height: 100%; object-fit: cover; }
 .photo-actions { display: flex; flex-direction: column; gap: 8px; }
+/* Component: Events */
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .event-row { width: 100%; background: transparent; border-left: 0; border-right: 0; border-top: 0; }
 .status { font-size: 12px; color: var(--muted); }
 .status.failed { color: #ffb4b4; }
 .status.sent { color: #9be7c4; }
 
+/* Component: Reader */
 .reader-grid { grid-template-columns: 1fr 1fr; align-items: start; }
 .reader-status dl { margin: 16px 0 0; }
 .reader-status div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #262b32; }
@@ -293,6 +302,7 @@ time { color: var(--muted); }
 .manual-row { display: flex; gap: 8px; margin-bottom: 10px; }
 .card + .card { margin-top: 16px; }
 
+/* Component: Settings */
 .settings-grid { grid-template-columns: 1fr 1fr; align-items: start; }
 .settings-col { display: flex; flex-direction: column; gap: 16px; }
 .settings-col .card + .card { margin-top: 0; }
@@ -308,6 +318,7 @@ input[type="range"] { width: 100%; accent-color: var(--teal); margin: 6px 0 12px
 .about-brand p { margin: 0; color: var(--muted); }
 .rf-label { margin-bottom: 0; }
 
+/* Component: Checkout */
 .sale {
   position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
   background:
@@ -346,8 +357,24 @@ input[type="range"] { width: 100%; accent-color: var(--teal); margin: 6px 0 12px
   padding: 10px 16px; z-index: 30;
 }
 
+.pill.warn { background: #5a4320; color: #ffd9a0; }
+
+/* Tablet layout */
 @media (max-width: 1100px) {
   .stat-grid, .panel-grid, .settings-grid, .reader-grid, .kiosk-layout { grid-template-columns: 1fr; }
   .kiosk-copy { justify-self: start; }
   .sidebar { width: 84px; }
+  #kiosk { overflow: auto; }
+  .kiosk-layout { padding: 148px 6vw 150px; min-height: 100dvh; align-items: start; }
+  .kiosk-copy h1 { font-size: clamp(56px, 12vw, 92px); }
+  .scan-card { width: min(340px, 100%); }
+  .face { height: 140px; }
+  .shelf { position: relative; left: auto; right: auto; bottom: auto; margin: 0 6vw 88px; gap: 10px; overflow: hidden; }
+  .bottle { width: 58px; height: 108px; }
+  .hub-launch, .box-banner-action, .btn-primary, .btn-line, .btn-login { min-height: 44px; }
+  .box-banner { border-radius: 22px; }
 }
+
+body.tablet-kiosk #kiosk { min-height: 100dvh; overflow: auto; }
+body.tablet-kiosk .box-banner { top: max(12px, env(safe-area-inset-top)); }
+body.tablet-kiosk .kiosk-layout { padding-top: 148px; }

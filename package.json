@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js --open",
     "dev": "node server.js",
-    "test": "node test/engine.test.js && node test/counter.test.js && node test/razorpayWebhook.test.js"
+    "test": "node test/engine.test.js && node test/counter.test.js && node test/razorpayWebhook.test.js && node test/rcp.browser.test.js"
   },
   "engines": {
     "node": ">=18"
