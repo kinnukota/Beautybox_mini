@@ -63,10 +63,14 @@
     let parser = rcp.createParser();
     let inbox = [];
     let pollTimer = 0;
+    let idleTimer = 0;
     let stallTimer = 0;
     let reading = false;
     let connected = false;
     let label = "";
+    let readerParams = null;
+    let inventoryMode = "off";
+    let inventoryLock = Promise.resolve();
     const handlers = { tag: null, status: null, raw: null };
 
     function emit(name, value) {
@@ -145,38 +149,96 @@
       throw lastError || new Error("USB write failed.");
     }
 
-    async function startInventory() {
+    function withInventoryLock(task) {
+      inventoryLock = inventoryLock.then(task, task);
+      return inventoryLock;
+    }
+
+    function tunedParams(params, workMode) {
+      const next = new Uint8Array(params);
+      next[9] = workMode;
+      next[18] = 0x20;
+      next[19] = 0x00;
+      if (next[10] < 20) next[10] = 50;
+      return next;
+    }
+
+    async function loadParams() {
       inbox = [];
-      let params = null;
+      await writeFrame(rcp.getParamsFrame());
+      const frame = await waitFrame((item) => item.type === "params", 900);
+      if (frame && frame.info && frame.info.length === 28) {
+        readerParams = new Uint8Array(frame.info);
+        return readerParams;
+      }
+      return readerParams;
+    }
+
+    async function applyWorkMode(workMode) {
+      const params = readerParams || await loadParams();
+      if (!params || params.length !== 28) return false;
+      const next = tunedParams(params, workMode);
+      inbox = [];
+      await writeFrame(rcp.setParamsFrame(next));
+      await waitFrame((item) => item.type === "ack" && item.cid1 === 0x81, 800);
+      readerParams = next;
+      return true;
+    }
+
+    function stopIdleScan() {
+      clearInterval(idleTimer);
+      idleTimer = 0;
+    }
+
+    function scanOnce() {
+      if (!connected) return;
+      writeFrame(rcp.identifyMultipleFrame()).catch(() => {});
+    }
+
+    async function startInventory() {
+      if (!connected) return;
+      if (inventoryMode === "active" || inventoryMode === "polling") return;
+      stopIdleScan();
+      clearInterval(pollTimer);
+      pollTimer = 0;
+      setStatus({ inventory: "starting" });
       try {
-        await writeFrame(rcp.getParamsFrame());
-        const frame = await waitFrame((item) => item.type === "params", 900);
-        params = frame && frame.info ? frame.info : null;
+        if (await applyWorkMode(0x02)) {
+          inventoryMode = "active";
+          setStatus({ inventory: "active", error: "" });
+          return;
+        }
       } catch (err) {
         setStatus({ error: err.message, inventory: "starting" });
       }
-      if (params && params.length === 28) {
-        const next = new Uint8Array(params);
-        next[9] = 0x02;
-        next[18] = 0x20;
-        next[19] = 0x00;
-        if (next[10] < 20) next[10] = 50;
-        try {
-          inbox = [];
-          await writeFrame(rcp.setParamsFrame(next));
-          await waitFrame((item) => item.type === "ack" && item.cid1 === 0x81, 800);
-          setStatus({ inventory: "active", error: "" });
-          return;
-        } catch (err) {
-          setStatus({ error: err.message });
-        }
-      }
-      clearInterval(pollTimer);
       const frame = rcp.startAutoInventoryFrame();
       pollTimer = setInterval(() => {
         if (connected) writeFrame(frame).catch(() => {});
       }, 250);
+      inventoryMode = "polling";
       setStatus({ inventory: "polling", error: "" });
+    }
+
+    async function pauseInventory() {
+      if (!connected) return;
+      if (inventoryMode === "idle") return;
+      stopIdleScan();
+      clearInterval(pollTimer);
+      pollTimer = 0;
+      try {
+        await writeFrame(rcp.stopAutoInventoryFrame());
+      } catch {
+        /* Command mode still stops continuous inventory. */
+      }
+      try {
+        await applyWorkMode(0x01);
+      } catch (err) {
+        setStatus({ error: err.message });
+      }
+      inventoryMode = "idle";
+      setStatus({ inventory: "idle", error: "" });
+      scanOnce();
+      idleTimer = setInterval(scanOnce, 1500);
     }
 
     async function openHid(device) {
@@ -300,14 +362,19 @@
       } catch (err) {
         setStatus({ error: err.message });
       }
+      inventoryMode = "off";
+      readerParams = null;
       await startInventory();
-      setStatus({ connected: true, label, inventory: "active" });
+      setStatus({ connected: true, label, inventory: inventoryMode === "idle" ? "idle" : "active" });
       return true;
     }
 
     async function disconnect(announce) {
       reading = false;
       connected = false;
+      inventoryMode = "off";
+      readerParams = null;
+      stopIdleScan();
       clearInterval(pollTimer);
       clearInterval(stallTimer);
       pollTimer = 0;
@@ -328,6 +395,9 @@
     return {
       connect,
       disconnect,
+      startInventory() { return withInventoryLock(startInventory); },
+      pauseInventory() { return withInventoryLock(pauseInventory); },
+      inventoryMode() { return inventoryMode; },
       isConnected() { return connected; },
       info() {
         const device = hidDevice || usbDevice;

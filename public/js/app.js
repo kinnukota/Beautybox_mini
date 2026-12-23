@@ -28,6 +28,8 @@
     usbPhase: "idle",
     persistTimer: 0,
     localSale: null,
+    pendingRemovals: [],
+    allGoneSince: 0,
     settledSaleEpc: "",
     saleStartedAt: 0,
     saleReturnedAt: 0,
@@ -52,11 +54,33 @@
     },
 
     presenceOpts() {
+      const base = Number(app.state.settings.presence.absentTimeoutSec) * 1000;
+      const extra = Math.max(0, app.model.inBox.length - 1) * 400;
       return {
-        timeoutMs: Number(app.state.settings.presence.absentTimeoutSec) * 1000,
+        timeoutMs: Math.min(12000, base + extra),
         cooldownMs: Number(app.state.settings.presence.cooldownSec) * 1000,
         isKnown: (epc) => app.state.products.some((item) => item.epc === epc),
       };
+    },
+
+    saleOpen() {
+      return Boolean(app.localSale && (app.localSale.screen === "pay" || app.localSale.screen === "thanks"));
+    },
+
+    queueRemoval(epc) {
+      if (!epc || app.pendingRemovals.includes(epc)) return;
+      if (app.localSale && app.localSale.product && app.localSale.product.epc === epc) return;
+      app.pendingRemovals.push(epc);
+    },
+
+    startNextRemoval() {
+      if (!app.tabletMode || app.saleOpen()) return;
+      while (app.pendingRemovals.length) {
+        const epc = app.pendingRemovals.shift();
+        if (app.model.inBox.includes(epc)) continue;
+        SB.sale.startCheckout(app, epc);
+        return;
+      }
     },
 
     latest(type) {
@@ -93,6 +117,7 @@
       SB.$("login").hidden = true;
       if (!staff) {
         sessionStorage.removeItem("smartbox-staff");
+        app.syncReaderScan();
         return;
       }
       ["dashboard", "catalogue", "register", "events", "reader", "settings"].forEach((name) => {
@@ -106,6 +131,7 @@
       if (next === "events") SB.events.paint(app);
       if (next === "reader") SB.reader.paint(app);
       if (next === "settings") SB.settings.paint(app);
+      app.syncReaderScan();
     },
 
     refresh() {
@@ -168,7 +194,8 @@
 
     async commitEvent(event) {
       if (event.type === "removed" && app.tabletMode) {
-        SB.sale.startCheckout(app, event.epc);
+        if (app.saleOpen()) app.queueRemoval(event.epc);
+        else SB.sale.startCheckout(app, event.epc);
       }
       try {
         const body = { type: event.type, epc: event.epc };
@@ -205,6 +232,7 @@
       app.logRaw(classified.epc);
       const step = app.engine.stepPresence(app.model, classified.epc, now, app.presenceOpts());
       app.model = step.model;
+      app.allGoneSince = 0;
       const form = SB.$("view-register");
       if (form && !form.hidden && !app.editing) SB.$("f-epc").value = classified.epc;
       for (const event of step.events) {
@@ -227,6 +255,7 @@
       if (app.tabletMode && classified.ok) SB.sale.noteReturn(app, classified.epc);
       app.refresh();
       if (app.tabletMode) SB.kiosk.paintBanner(app);
+      app.syncReaderScan();
     },
 
     sweep() {
@@ -244,7 +273,19 @@
           held.events.forEach((event) => app.commitEvent(event));
         }
       });
+      const before = app.model.inBox.slice();
       const step = app.engine.stepPresence(app.model, null, now, app.presenceOpts());
+      const removed = step.events.filter((event) => event.type === "removed");
+      if (removed.length > 1 && step.model.inBox.length === 0 && before.length > 1) {
+        if (!app.allGoneSince) app.allGoneSince = now;
+        if (now - app.allGoneSince < app.presenceOpts().timeoutMs) {
+          SB.sale.updatePayTimer(app);
+          app.syncReaderScan();
+          return;
+        }
+      } else {
+        app.allGoneSince = 0;
+      }
       const changed = step.events.length > 0;
       app.model = step.model;
       step.events.forEach((event) => app.commitEvent(event));
@@ -252,6 +293,21 @@
       app.readTimes = app.readTimes.filter((time) => now - time < 1000);
       if (changed || app.view === "dashboard" || app.view === "reader") app.refresh();
       SB.sale.updatePayTimer(app);
+      app.syncReaderScan();
+    },
+
+    needsActiveScan() {
+      if (app.usbPhase === "learning") return true;
+      if (app.view !== "kiosk") return true;
+      if (app.pendingUnknown || app.counterUnknownEpc) return true;
+      if (app.localSale && (app.localSale.screen === "pay" || app.localSale.screen === "thanks")) return true;
+      return app.model.inBox.length > 0;
+    },
+
+    syncReaderScan() {
+      if (!app.usbReader || !app.usbReader.isConnected()) return;
+      if (app.needsActiveScan()) app.usbReader.startInventory();
+      else if (app.usbPhase === "watching") app.usbReader.pauseInventory();
     },
 
     isSupportedHidReader(device) {
@@ -285,6 +341,7 @@
         if (app.usbReader.isConnected()) app.usbPhase = "watching";
         SB.kiosk.paintBanner(app);
         app.refresh();
+        app.syncReaderScan();
       }, 2000);
       SB.toast("USB reader connected");
       app.refresh();

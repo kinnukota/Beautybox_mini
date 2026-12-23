@@ -40,6 +40,18 @@ function run() {
   step = stepPresence(model, "AAAAAAAAAAAAAAAAAAAAAAAA", 7600, opts);
   assert.deepStrictEqual(step.events.map((e) => e.type), ["added"]);
 
+  model = emptyModel();
+  step = stepPresence(model, "AAAAAAAAAAAAAAAAAAAAAAAA", 1000, opts);
+  model = step.model;
+  step = stepPresence(model, "BBBBBBBBBBBBBBBBBBBBBBBB", 1100, opts);
+  model = step.model;
+  assert.strictEqual(model.inBox.length, 2);
+  step = stepPresence(model, "BBBBBBBBBBBBBBBBBBBBBBBB", 2000, opts);
+  model = step.model;
+  step = stepPresence(model, null, 1000 + 5000, opts);
+  assert.deepStrictEqual(step.events.map((event) => event.epc), ["AAAAAAAAAAAAAAAAAAAAAAAA"]);
+  assert.deepStrictEqual(step.model.inBox, ["BBBBBBBBBBBBBBBBBBBBBBBB"]);
+
   const missing = markMissing({
     inBox: ["BBBBBBBBBBBBBBBBBBBBBBBB"],
     lastSeen: { BBBBBBBBBBBBBBBBBBBBBBBB: 1 },

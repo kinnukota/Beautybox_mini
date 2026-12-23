@@ -10,6 +10,13 @@ function run() {
   assert.strictEqual(frame[4], 0x01);
   assert.strictEqual(rcp.checksum(frame.subarray(0, frame.length - 1)), frame[frame.length - 1]);
 
+  const stop = rcp.stopAutoInventoryFrame();
+  assert.strictEqual(stop[3], 0x21);
+  assert.strictEqual(stop[4], 0x01);
+  const identify = rcp.identifyMultipleFrame();
+  assert.strictEqual(identify[3], 0x11);
+  assert.strictEqual(identify[4], 0x32);
+
   const parser = rcp.createParser();
   const info = Uint8Array.from([
     0x00, 0x30, 0x00,

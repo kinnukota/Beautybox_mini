@@ -59,8 +59,16 @@
     return buildFrame(0x81, 0x31, info);
   }
 
+  function identifyMultipleFrame() {
+    return buildFrame(0x11, 0x32);
+  }
+
   function startAutoInventoryFrame() {
     return buildFrame(0x20, 0x01, Uint8Array.of(0x01));
+  }
+
+  function stopAutoInventoryFrame() {
+    return buildFrame(0x21, 0x01);
   }
 
   function hex(bytes) {
@@ -240,7 +248,9 @@
     getInfoFrame,
     getParamsFrame,
     setParamsFrame,
+    identifyMultipleFrame,
     startAutoInventoryFrame,
+    stopAutoInventoryFrame,
     createParser,
     parseAutoInfo,
   };

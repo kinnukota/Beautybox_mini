@@ -172,12 +172,16 @@
         return;
       }
 
-      const localPhoto = await SB.storage.photoFor(epc).catch(() => "");
-      if (localPhoto) product.photoSrc = localPhoto;
       app.localSale = snapshotFromProduct(app, product);
       app.saleStartedAt = Date.now();
       app.saleReturnedAt = 0;
       SB.sale.render(app, app.localSale);
+      app.syncReaderScan();
+      const localPhoto = await SB.storage.photoFor(epc).catch(() => "");
+      if (localPhoto) {
+        product.photoSrc = localPhoto;
+        if (app.localSale && app.localSale.product.epc === epc) app.localSale.product.photoSrc = localPhoto;
+      }
 
       const takeOnce = () => SB.api("/api/counter/take", {
         method: "POST",
@@ -291,6 +295,8 @@
       app.thanksTimer = setTimeout(() => {
         app.localSale = null;
         SB.sale.render(app, { screen: "home" });
+        app.syncReaderScan();
+        app.startNextRemoval();
       }, THANKS_MS);
     },
 
@@ -350,6 +356,8 @@
       app.localSale = null;
       app.saleReturnedAt = 0;
       SB.sale.render(app, { screen: "home" });
+      app.syncReaderScan();
+      app.startNextRemoval();
       try {
         await SB.api("/api/counter/dismiss", { method: "POST", body: "{}" });
       } catch (err) {

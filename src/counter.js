@@ -3,7 +3,7 @@
 const rcp = require("./rcp");
 const hidReader = require("./hidReader");
 
-const MISSING_MS = 2500;
+const MISSING_MS = 5000;
 const LEARN_MS = 2000;
 const RETURN_MS = 1500;
 const THANKS_MS = 5500;
@@ -19,8 +19,11 @@ function createCounter(deps) {
   let parser = rcp.createParser();
   let inbox = [];
   let pollTimer = null;
+  let idleTimer = null;
   let missingTimer = null;
   let stallTimer = null;
+  let readerParams = null;
+  let inventoryLock = Promise.resolve();
   let learnTimer = null;
   let thanksTimer = null;
   let saleTimer = null;
@@ -29,6 +32,7 @@ function createCounter(deps) {
   let starting = false;
   let reader = { connected: false, label: "", error: "", inventory: "off" };
   let sale = null;
+  let allGoneSince = 0;
   let lastTag = "";
   let lastRaw = "";
   let lastRawAt = 0;
@@ -86,6 +90,7 @@ function createCounter(deps) {
     if (phase !== "watching") return;
 
     if (!baseline.has(id) && !handled.has(id)) baseline.add(id);
+    syncInventory();
 
     if (sale && sale.screen === "pay" && sale.epc === id) {
       cancelSale();
@@ -102,17 +107,44 @@ function createCounter(deps) {
     }
   }
 
+  function missingMs() {
+    const base = typeof deps.missingMs === "function" ? deps.missingMs() : MISSING_MS;
+    const extra = Math.max(0, presentCount() - 1) * 400;
+    return Math.min(12000, Math.max(1000, base) + extra);
+  }
+
   function checkMissing() {
     if (phase !== "watching") return;
     const now = Date.now();
+    const limit = missingMs();
+    const missing = [];
+    let present = 0;
     for (const epc of baseline) {
-      const present = now - (tags.get(epc) || 0) <= MISSING_MS;
-      if (present) continue;
+      if (now - (tags.get(epc) || 0) <= limit) {
+        present += 1;
+        continue;
+      }
       returnedSince.delete(epc);
-      if (handled.has(epc)) continue;
-      handled.add(epc);
-      beginSale(epc);
+      if (!handled.has(epc)) missing.push(epc);
     }
+    if (sale && (sale.screen === "pay" || sale.screen === "thanks")) {
+      syncInventory();
+      return;
+    }
+    if (missing.length > 1 && present === 0 && baseline.size > 1) {
+      if (!allGoneSince) allGoneSince = now;
+      if (now - allGoneSince < limit) {
+        syncInventory();
+        return;
+      }
+    } else {
+      allGoneSince = 0;
+    }
+    if (missing.length) {
+      handled.add(missing[0]);
+      beginSale(missing[0]);
+    }
+    syncInventory();
   }
 
   async function beginSale(epc) {
@@ -123,18 +155,26 @@ function createCounter(deps) {
       sale = { screen: "unknown", epc: id, at: Date.now() };
       clearTimeout(saleTimer);
       saleTimer = setTimeout(() => {
-        if (sale && sale.screen === "unknown" && sale.epc === id) sale = null;
+        if (sale && sale.screen === "unknown" && sale.epc === id) {
+          sale = null;
+          syncInventory();
+        }
       }, 8000);
+      syncInventory();
       return snapshot();
     }
     if (Number(product.stock) <= 0) {
       sale = { screen: "out-of-stock", epc: id, message: `${product.name} is out of stock.` };
       clearTimeout(saleTimer);
       saleTimer = setTimeout(() => {
-        if (sale && sale.screen === "out-of-stock" && sale.epc === id) sale = null;
+        if (sale && sale.screen === "out-of-stock" && sale.epc === id) {
+          sale = null;
+          syncInventory();
+        }
       }, 8000);
       return snapshot();
     }
+    syncInventory();
     clearTimeout(saleTimer);
     clearInterval(payTimer);
     clearTimeout(thanksTimer);
@@ -202,6 +242,7 @@ function createCounter(deps) {
     clearTimeout(thanksTimer);
     thanksTimer = setTimeout(() => {
       sale = null;
+      syncInventory();
     }, THANKS_MS);
     return snapshot();
   }
@@ -212,6 +253,7 @@ function createCounter(deps) {
     clearTimeout(thanksTimer);
     if (sale && sale.epc) handled.delete(sale.epc);
     sale = null;
+    syncInventory();
     return snapshot();
   }
 
@@ -276,36 +318,74 @@ function createCounter(deps) {
     }
   }
 
+  function withInventoryLock(task) {
+    inventoryLock = inventoryLock.then(task, task);
+    return inventoryLock;
+  }
+
+  function tunedParams(params, workMode) {
+    const next = Buffer.from(params);
+    next[9] = workMode;
+    next[18] = 0x20;
+    next[19] = 0x00;
+    if (next[10] < 20) next[10] = 50;
+    return next;
+  }
+
+  async function loadParams() {
+    inbox = [];
+    await writeFrame(rcp.getParamsFrame());
+    const frame = await waitFrame((item) => item.type === "params", 900);
+    if (frame && frame.info && frame.info.length === 28) {
+      readerParams = Buffer.from(frame.info);
+      return readerParams;
+    }
+    return readerParams;
+  }
+
+  async function applyWorkMode(workMode) {
+    const params = readerParams || await loadParams();
+    if (!params || params.length !== 28) return false;
+    const next = tunedParams(params, workMode);
+    inbox = [];
+    await writeFrame(rcp.setParamsFrame(next));
+    await waitFrame((item) => item.type === "ack" && item.cid1 === 0x81, 800);
+    readerParams = next;
+    return true;
+  }
+
+  function stopIdleScan() {
+    clearInterval(idleTimer);
+    idleTimer = null;
+  }
+
+  function scanOnce() {
+    if (!port || !port.isOpen) return;
+    port.write(rcp.identifyMultipleFrame(), () => {});
+  }
+
+  function needsActiveScan() {
+    if (phase === "learning") return true;
+    if (sale && (sale.screen === "pay" || sale.screen === "thanks" || sale.screen === "unknown")) return true;
+    return presentCount() > 0;
+  }
+
   async function startInventory() {
     if (!port || !port.isOpen) return;
+    if (reader.inventory === "active" || reader.inventory === "polling") return;
+    stopIdleScan();
+    clearInterval(pollTimer);
+    pollTimer = null;
     reader.inventory = "starting";
-    inbox = [];
-    let params = null;
     try {
-      await writeFrame(rcp.getParamsFrame());
-      const frame = await waitFrame((item) => item.type === "params", 900);
-      params = frame && frame.info ? frame.info : null;
-    } catch (err) {
-      reader.error = err.message;
-    }
-    if (params && params.length === 28) {
-      const next = Buffer.from(params);
-      next[9] = 0x02;
-      next[18] = 0x20;
-      next[19] = 0x00;
-      if (next[10] < 20) next[10] = 50;
-      try {
-        inbox = [];
-        await writeFrame(rcp.setParamsFrame(next));
-        await waitFrame((item) => item.type === "ack" && item.cid1 === 0x81, 800);
+      if (await applyWorkMode(0x02)) {
         reader.inventory = "active";
         reader.error = "";
         return;
-      } catch (err) {
-        reader.error = err.message;
       }
+    } catch (err) {
+      reader.error = err.message;
     }
-    clearInterval(pollTimer);
     const frame = rcp.startAutoInventoryFrame();
     pollTimer = setInterval(() => {
       if (port && port.isOpen) {
@@ -313,6 +393,33 @@ function createCounter(deps) {
       }
     }, 250);
     reader.inventory = "polling";
+  }
+
+  async function pauseInventory() {
+    if (!port || !port.isOpen) return;
+    if (reader.inventory === "idle") return;
+    stopIdleScan();
+    clearInterval(pollTimer);
+    pollTimer = null;
+    try {
+      await writeFrame(rcp.stopAutoInventoryFrame());
+    } catch (err) {
+      reader.error = err.message;
+    }
+    try {
+      await applyWorkMode(0x01);
+    } catch (err) {
+      reader.error = err.message;
+    }
+    reader.inventory = "idle";
+    scanOnce();
+    idleTimer = setInterval(scanOnce, 1500);
+  }
+
+  function syncInventory() {
+    if (!port || !port.isOpen || phase === "idle") return;
+    if (needsActiveScan()) withInventoryLock(startInventory);
+    else if (phase === "watching") withInventoryLock(pauseInventory);
   }
 
   function arm() {
@@ -324,6 +431,7 @@ function createCounter(deps) {
     learnTimer = setTimeout(() => {
       if (phase !== "learning") return;
       phase = "watching";
+      syncInventory();
     }, LEARN_MS);
   }
 
@@ -363,6 +471,8 @@ function createCounter(deps) {
       } catch (err) {
         reader.error = err.message;
       }
+      readerParams = null;
+      reader.inventory = "off";
       await startInventory();
       arm();
     } catch (err) {
@@ -384,6 +494,7 @@ function createCounter(deps) {
   }
 
   function stop() {
+    stopIdleScan();
     clearInterval(pollTimer);
     clearInterval(missingTimer);
     clearInterval(stallTimer);

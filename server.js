@@ -1159,6 +1159,7 @@ const counter = createCounter({
   createPayment: createCheckoutQr,
   paymentStatus: paymentLinkStatus,
   paymentSettled: (linkId) => store.paymentLinks.some((item) => item.id === linkId && item.status === "paid"),
+  missingMs: () => Number(store.settings.presence.absentTimeoutSec) * 1000,
 });
 
 function confirmRazorpayWebhook(payload) {
