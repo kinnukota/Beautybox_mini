@@ -13,9 +13,28 @@ const { verifySignature } = require("./src/razorpayWebhook");
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, "public");
 const ON_VERCEL = Boolean(process.env.VERCEL);
-const DATA = ON_VERCEL
-  ? path.join(os.tmpdir(), "beautybox-smartbox")
-  : path.join(ROOT, "data");
+
+function canWriteDir(dir) {
+  try {
+    fs.mkdirSync(path.join(dir, "photos"), { recursive: true });
+    const probe = path.join(dir, ".write-test");
+    fs.writeFileSync(probe, "ok");
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveDataDir() {
+  const local = path.join(ROOT, "data");
+  if (!ON_VERCEL && canWriteDir(local)) return local;
+  const tmp = path.join(os.tmpdir(), "beautybox-smartbox");
+  fs.mkdirSync(path.join(tmp, "photos"), { recursive: true });
+  return tmp;
+}
+
+const DATA = resolveDataDir();
 const STORE = path.join(DATA, "store.json");
 const PHOTOS = path.join(DATA, "photos");
 const PORT_FILE = path.join(DATA, "port.txt");
@@ -1069,9 +1088,15 @@ function confirmRazorpayWebhook(payload) {
 }
 
 let currentPort = Number(process.env.PORT) || 8787;
-const server = http.createServer((req, res) => {
-  handle(req, res);
-});
+
+function requestHandler(req, res) {
+  Promise.resolve(handle(req, res)).catch((err) => {
+    console.error(err);
+    if (!res.headersSent) send(res, 500, { error: err.message || "Something went wrong" });
+  });
+}
+
+const server = http.createServer(requestHandler);
 
 function openBrowser(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -1111,12 +1136,12 @@ unlockSecrets()
     } catch (err) {
       console.error("Could not import catalogue tags:", err.message);
     }
-    if (!ON_VERCEL) counter.start();
+    if (require.main === module) counter.start();
     resolveReady();
   });
 
-if (require.main === module || ON_VERCEL) {
+if (require.main === module) {
   listen(currentPort);
 }
 
-module.exports = server;
+module.exports = requestHandler;
