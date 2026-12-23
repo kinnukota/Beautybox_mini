@@ -1140,8 +1140,8 @@ unlockSecrets()
     resolveReady();
   });
 
-if (require.main === module) {
-  listen(currentPort);
+if (require.main === module || ON_VERCEL) {
+  listen(Number(process.env.PORT) || currentPort);
 }
 
 module.exports = requestHandler;
