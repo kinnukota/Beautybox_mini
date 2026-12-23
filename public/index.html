@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BeautyPOD SmartBox</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <section id="kiosk">
+    <div class="kiosk-bg"></div>
+    <div class="kiosk-layout">
+      <div class="kiosk-visual">
+        <div class="glass scan-card">
+          <div class="scan-top"><span>AI SKIN ANALYSIS</span><strong>100%</strong></div>
+          <div class="face" aria-hidden="true">
+            <svg viewBox="0 0 120 150">
+              <ellipse cx="60" cy="78" rx="34" ry="42" fill="none" stroke="#9fdfff" stroke-width="1.4"/>
+              <circle cx="48" cy="72" r="2" fill="#d8f4ff"/>
+              <circle cx="72" cy="72" r="2" fill="#d8f4ff"/>
+              <path d="M48 96 Q60 104 72 96" fill="none" stroke="#d8f4ff" stroke-width="1.4"/>
+              <path d="M20 40 H100 M30 20 V130 M90 20 V130 M20 110 H100" stroke="#7fd3ff" stroke-width="0.6" opacity=".7"/>
+            </svg>
+          </div>
+          <p class="scan-label">YOUR SKIN INSIGHTS</p>
+          <ul class="bars">
+            <li><span>Hydration</span><i style="--w:78%"></i></li>
+            <li><span>Elasticity</span><i style="--w:64%"></i></li>
+            <li><span>Smoothness</span><i style="--w:70%"></i></li>
+            <li><span>Pores</span><i style="--w:42%"></i></li>
+            <li><span>Dark Spots</span><i style="--w:36%"></i></li>
+          </ul>
+        </div>
+      </div>
+      <div class="kiosk-copy">
+        <p class="rule">BEAUTY</p>
+        <h1>BOX <span class="drop" aria-hidden="true"></span></h1>
+        <p class="powered">Powered by <strong>LeafWater</strong></p>
+        <div class="discover">
+          <h2>Discover Your Best Skin.</h2>
+          <p>Powered by AI</p>
+        </div>
+      </div>
+    </div>
+    <div class="shelf" aria-hidden="true">
+      <div class="bottle b1"><span>Gentle Cleanser</span></div>
+      <div class="bottle b2"><span>Daily Serum</span></div>
+      <div class="bottle b3"><span>Bright Cream</span></div>
+      <div class="bottle b4"><span>Mineral Gel</span></div>
+      <div class="bottle b5"><span>Clear Foam</span></div>
+    </div>
+    <button class="hub-launch" id="open-login" type="button">Smart Hub</button>
+    <div class="box-banner" id="box-banner">
+      <span id="box-banner-message">Take a product from the box. Its name, price, and payment QR appear here.</span>
+      <button type="button" class="box-banner-action" id="register-home-unknown" hidden>Register tag</button>
+    </div>
+    <p class="kiosk-note" id="kiosk-note" hidden></p>
+  </section>
+
+  <div id="login" class="overlay" hidden>
+    <form class="login-card" id="login-form">
+      <div class="login-brand">
+        <span class="lion" id="lion-login"></span>
+        <div>
+          <h2>Smart Hub</h2>
+          <p>Staff login</p>
+        </div>
+      </div>
+      <label class="field-wrap">
+        <input class="field" id="login-user" name="username" autocomplete="username" placeholder="User name" required>
+      </label>
+      <label class="field-wrap password-wrap">
+        <input class="field" id="login-pass" name="password" type="password" autocomplete="current-password" placeholder="Password" required>
+        <button type="button" class="eye" id="toggle-pass" aria-label="Show password">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="none" stroke="currentColor" stroke-width="1.7" d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+        </button>
+      </label>
+      <p class="form-error" id="login-error"></p>
+      <div class="login-actions">
+        <button type="button" class="btn-ghost" id="login-cancel">Cancel</button>
+        <button type="submit" class="btn-login">Log in</button>
+      </div>
+      <p class="hint">First login is staff / smartbox. Change it in Settings.</p>
+    </form>
+  </div>
+
+  <div id="staff" hidden>
+    <aside class="sidebar">
+      <div class="lion" id="lion-side"></div>
+      <nav>
+        <button type="button" data-nav="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Dashboard</span></button>
+        <button type="button" data-nav="catalogue"><svg viewBox="0 0 24 24"><path d="M5 7h14v12H5z"/><path d="M8 7V5h8v2"/></svg><span>Catalogue</span></button>
+        <button type="button" data-nav="events"><svg viewBox="0 0 24 24"><path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Event log</span></button>
+        <button type="button" data-nav="reader"><svg viewBox="0 0 24 24"><path d="M8 8V5M12 8V3M16 8V5"/><rect x="5" y="8" width="14" height="10" rx="2"/><path d="M12 18v3"/></svg><span>Reader</span></button>
+        <button type="button" data-nav="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg><span>Settings</span></button>
+        <button type="button" data-nav="kiosk"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="7" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Smart Hub</span></button>
+      </nav>
+    </aside>
+    <main class="workspace">
+      <section id="view-dashboard" class="view">
+        <header class="dash-head">
+          <div class="identity">
+            <div class="wordmarks">
+              <strong class="wm-beauty">BeautyPOD</strong>
+              <span>by</span>
+              <strong class="wm-box">SmartBox</strong>
+            </div>
+            <p><span id="loc-label">My Store</span><br><span id="box-label">Box BOX-01</span></p>
+          </div>
+          <div class="status-pills">
+            <button type="button" id="reader-pill" class="pill" aria-label="Connect reader">Reader disconnected</button>
+            <span id="webhook-pill" class="pill warn">Webhook not set</span>
+            <time id="clock">—</time>
+          </div>
+        </header>
+        <div id="unknown-banner" class="banner" hidden>
+          <span>New tag <strong id="unknown-epc"></strong>. It is not in the catalogue.</span>
+          <button type="button" class="btn-primary" id="register-unknown">Register</button>
+          <button type="button" class="btn-ghost" id="dismiss-unknown">Dismiss</button>
+        </div>
+        <div class="stat-grid">
+          <article class="card stat"><p>Products in box</p><strong id="stat-count">0</strong><span>live count</span></article>
+          <article class="card stat"><p>Total value</p><strong id="stat-value">₹0.00</strong><span>fixed prices, INR</span></article>
+          <article class="card stat"><p class="with-icon">Last added</p><strong id="stat-added" class="small">Nothing yet</strong><span id="stat-added-meta"></span></article>
+          <article class="card stat"><p>Last removed</p><strong id="stat-removed" class="small">Nothing yet</strong><span id="stat-removed-meta"></span></article>
+        </div>
+        <div class="panel-grid">
+          <article class="card panel">
+            <header><h3>Items in box</h3><span id="box-count">0</span></header>
+            <div id="box-list" class="quiet">
+              <h4>The box is empty</h4>
+              <p>Put a registered product on the reader. New tags show a banner so you can register them.</p>
+            </div>
+          </article>
+          <article class="card panel">
+            <header><h3>Last removal</h3></header>
+            <div id="last-removal" class="quiet">
+              <h4>No removals yet</h4>
+              <p>When a product is taken out, its QR code and the exact JSON sent appear here.</p>
+            </div>
+          </article>
+          <article class="card panel">
+            <header><h3>Recent activity</h3></header>
+            <div id="activity" class="quiet">
+              <h4>No activity yet</h4>
+              <p>Inserts, removals, unknown tags and sync results appear here.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="view-catalogue" class="view" hidden>
+        <header class="page-head"><h2>Catalogue</h2></header>
+        <label class="search">
+          <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8"/></svg>
+          <input id="search" placeholder="Search by name, category or EPC" autocomplete="off">
+        </label>
+        <div id="catalogue-list"></div>
+        <button type="button" class="fab" data-action="add-product"><span>+</span> Add product</button>
+      </section>
+
+      <section id="view-register" class="view" hidden>
+        <header class="page-head">
+          <button type="button" class="back" data-action="close-register" aria-label="Back">←</button>
+          <h2 id="register-title">Register product</h2>
+        </header>
+        <form id="product-form" class="register-form">
+          <label class="field-wrap epc-wrap">
+            <span class="epc-icon" aria-hidden="true">▣</span>
+            <input class="field" id="f-epc" placeholder="EPC" autocomplete="off" spellcheck="false">
+          </label>
+          <p class="help" id="epc-help">Scan a tag on the reader</p>
+          <input class="field" id="f-name" placeholder="Product name" autocomplete="off">
+          <input class="field" id="f-category" placeholder="Category" autocomplete="off">
+          <div class="chips" id="category-chips">
+            <button type="button" data-cat="Skincare">Skincare</button>
+            <button type="button" data-cat="Haircare">Haircare</button>
+            <button type="button" data-cat="Makeup">Makeup</button>
+            <button type="button" data-cat="Fragrance">Fragrance</button>
+            <button type="button" data-cat="Body care">Body care</button>
+          </div>
+          <input class="field" id="f-price" inputmode="decimal" placeholder="Price (INR)" autocomplete="off">
+          <p class="help">Fixed price sent with every event</p>
+          <div class="quantity-wrap">
+            <label for="f-stock">Quantity in stock</label>
+            <div class="quantity-control">
+              <button type="button" data-quantity-step="-1" aria-label="Decrease quantity">−</button>
+              <input class="field" id="f-stock" type="number" min="0" step="1" value="1" inputmode="numeric" autocomplete="off">
+              <button type="button" data-quantity-step="1" aria-label="Increase quantity">+</button>
+            </div>
+            <p class="help">One unit is deducted after payment.</p>
+          </div>
+          <div id="loc-price-wrap" hidden>
+            <input class="field" id="f-loc-price" inputmode="decimal" placeholder="Price at this location (INR)" autocomplete="off">
+            <p class="help">Used only while per-location prices are on.</p>
+          </div>
+          <p class="photo-label">Photo</p>
+          <div class="photo-row">
+            <div id="photo-preview" class="photo-box" aria-hidden="true">
+              <svg viewBox="0 0 64 64"><rect x="14" y="18" width="36" height="30" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M22 18v-4h20v4" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            </div>
+            <div class="photo-actions">
+              <button type="button" class="btn-line" id="take-photo">Take photo</button>
+              <button type="button" class="btn-line" id="choose-photo">Choose photo</button>
+              <input id="photo-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            </div>
+          </div>
+          <p class="form-error" id="product-error"></p>
+          <div class="form-actions">
+            <button type="submit" class="btn-primary" id="save-product">Save product</button>
+            <button type="button" class="btn-ghost" data-action="close-register">Cancel</button>
+            <button type="button" class="btn-danger" id="delete-product" hidden>Delete</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="view-events" class="view" hidden>
+        <header class="page-head">
+          <h2>Event log</h2>
+          <div class="head-actions">
+            <button type="button" class="btn-ghost" data-action="retry">Retry failed</button>
+            <button type="button" class="btn-ghost" data-action="csv">↓ CSV</button>
+            <button type="button" class="btn-ghost" data-action="json">↓ JSON</button>
+          </div>
+        </header>
+        <div class="filters" id="type-filters">
+          <button type="button" class="active" data-type="all">All</button>
+          <button type="button" data-type="added">Added</button>
+          <button type="button" data-type="removed">Removed</button>
+          <button type="button" data-type="unknown">Unknown tag</button>
+          <button type="button" data-type="missing">Missing</button>
+          <button type="button" data-type="payment">Payments</button>
+        </div>
+        <div class="filters" id="status-filters">
+          <button type="button" class="active" data-status="any">Any status</button>
+          <button type="button" data-status="pending">Pending</button>
+          <button type="button" data-status="sent">Sent</button>
+          <button type="button" data-status="failed">Failed</button>
+        </div>
+        <div id="event-list"></div>
+      </section>
+
+      <section id="view-reader" class="view" hidden>
+        <header class="page-head">
+          <button type="button" class="back" data-nav="dashboard" aria-label="Back">←</button>
+          <h2>Reader Diagnostics</h2>
+        </header>
+        <div class="reader-grid">
+          <div>
+            <article class="card reader-status">
+              <span id="reader-badge" class="pill">Disconnected</span>
+              <dl>
+                <div><dt>Device</dt><dd id="rd-device">none</dd></div>
+                <div><dt>VID / PID</dt><dd id="rd-vid">n/a</dd></div>
+                <div><dt>Mode</dt><dd id="rd-mode">n/a</dd></div>
+                <div><dt>Reads per second</dt><dd id="rd-rps">0</dd></div>
+                <div><dt>Last EPC</dt><dd id="rd-epc">none</dd></div>
+                <div><dt>Product</dt><dd id="rd-product">none</dd></div>
+              </dl>
+            </article>
+            <article class="card">
+              <h3>Reader settings</h3>
+              <p class="help">Mode override</p>
+              <div class="seg" id="mode-seg">
+                <button type="button" data-mode="auto">Auto-detect</button>
+                <button type="button" data-mode="raw-hid">Raw HID (RapidRadio)</button>
+                <button type="button" data-mode="hid-keyboard">HID keyboard</button>
+              </div>
+              <div class="reader-actions">
+                <button type="button" class="btn-line" id="connect-reader">Connect reader</button>
+                <button type="button" class="btn-line" id="beep-test">Beep</button>
+              </div>
+              <p class="help" id="reader-help">HID keyboard works as soon as the reader is plugged in. Raw HID and serial need Microsoft Edge or Chrome.</p>
+            </article>
+            <article class="card">
+              <h3>Manual tag</h3>
+              <p class="help">Use this when no reader is plugged in. Present keeps the tag in the field. Remove starts the absence timer.</p>
+              <div class="manual-row">
+                <input class="field" id="manual-epc" placeholder="EPC" spellcheck="false" autocomplete="off">
+                <button type="button" class="btn-line" id="manual-fill">Demo EPC</button>
+              </div>
+              <div class="reader-actions">
+                <button type="button" class="btn-primary" id="manual-present">Present</button>
+                <button type="button" class="btn-line" id="manual-remove">Remove</button>
+              </div>
+            </article>
+          </div>
+          <article class="card raw-card">
+            <header><h3>Raw data log (<span id="raw-count">0</span>)</h3><button type="button" class="btn-ghost" id="clear-raw">Clear</button></header>
+            <div id="raw-log" class="raw-log">Nothing received yet. Connect the reader and present a tag.</div>
+          </article>
+        </div>
+      </section>
+
+      <section id="view-settings" class="view" hidden>
+        <header class="page-head"><h2>Settings</h2></header>
+        <div class="settings-grid">
+          <div class="settings-col">
+            <article class="card">
+              <h3>Direct UPI QR</h3>
+              <p class="help">Enter your UPI id and every removal shows a UPI QR for the product price that any UPI app can pay. Used when Razorpay payments below are off. Payments are not confirmed in the app; check your bank or UPI app.</p>
+              <input class="field" id="upi-id" placeholder="UPI id" autocomplete="off">
+              <p class="help">Shown to customers as <span id="upi-name-label">BeautyPOD</span></p>
+              <button type="button" class="btn-primary" data-save="upi">Save</button>
+            </article>
+            <article class="card">
+              <div class="card-title">
+                <div>
+                  <h3>Payments · Razorpay UPI</h3>
+                  <p class="help">Ask for payment when a product is removed. Shows a UPI QR for the product price. Customers pay with Google Pay, PhonePe, Paytm or any UPI app.</p>
+                </div>
+                <label class="switch"><input type="checkbox" id="rzp-enabled"><span></span></label>
+              </div>
+              <input class="field" id="rzp-key" placeholder="Key id" autocomplete="off">
+              <p class="help">Razorpay Dashboard › Account &amp; Settings › API Keys</p>
+              <input class="field" id="rzp-secret" type="password" placeholder="Key secret" autocomplete="off">
+              <p class="help">Protected with Windows login encryption and sent only to Razorpay. <button type="button" class="text-btn" data-action="clear-key">Clear saved secret</button></p>
+              <input class="field" id="rzp-webhook-secret" type="password" placeholder="Razorpay webhook signing secret" autocomplete="off">
+              <p class="help">Save the signing secret from Razorpay Dashboard › Webhooks. Configure this callback path and subscribe to <code>payment_link.paid</code>: <code>/api/payments/razorpay/webhook</code>. Keep the rest of SmartBox private; only expose this callback path over HTTPS.</p>
+              <p class="help">Protected with Windows login encryption. <button type="button" class="text-btn" data-action="clear-rzp-webhook">Clear saved webhook secret</button></p>
+              <div class="split">
+                <label>Name on QR<input class="field" id="rzp-name" autocomplete="off"></label>
+                <label>Payment timer (min)<input class="field" id="rzp-mins" inputmode="numeric"></label>
+              </div>
+              <p class="help">Direct UPI shows this timer, but a UPI QR cannot be revoked. Razorpay requires at least 15 minutes; SmartBox adds a one-minute buffer.</p>
+              <div class="reader-actions">
+                <button type="button" class="btn-primary" data-save="razorpay">Save</button>
+                <button type="button" class="btn-line" id="check-keys">Check keys</button>
+              </div>
+              <p class="help" id="key-result"></p>
+            </article>
+            <article class="card">
+              <h3>Webhook</h3>
+              <input class="field" id="wh-url" placeholder="Webhook URL" autocomplete="off">
+              <p class="help">Inserts, removals, and confirmed payments are POSTed here as JSON. Payment updates include the remaining stock.</p>
+              <input class="field" id="wh-secret" type="password" placeholder="Webhook secret" autocomplete="off">
+              <p class="help">Sent as the X-Webhook-Secret header. <button type="button" class="text-btn" data-action="clear-webhook">Clear saved secret</button></p>
+              <button type="button" class="btn-primary" data-save="webhook">Save</button>
+              <h3 class="spaced">Product image in payload</h3>
+              <div class="seg" id="image-seg">
+                <button type="button" data-image="none">None</button>
+                <button type="button" data-image="thumbnail">Thumbnail (base64)</button>
+                <button type="button" data-image="url">URL</button>
+              </div>
+              <button type="button" class="btn-line" id="test-webhook">Send test webhook</button>
+              <p class="help" id="webhook-result"></p>
+            </article>
+            <article class="card">
+              <h3>Location and box</h3>
+              <div class="split">
+                <label>Location ID<input class="field" id="loc-id"></label>
+                <label>Location name<input class="field" id="loc-name"></label>
+              </div>
+              <div class="split">
+                <label>Box ID<input class="field" id="box-id"></label>
+                <label>Device ID<input class="field" id="device-id"></label>
+              </div>
+              <button type="button" class="btn-primary" data-save="location">Save</button>
+            </article>
+            <article class="card">
+              <div class="toggle-row">
+                <div><strong>Include GPS coordinates</strong><p>Adds the last known lat/lng to each event. Asks for location permission.</p></div>
+                <label class="switch"><input type="checkbox" id="gps-enabled"><span></span></label>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Per-location prices</strong><p>Lets a product have a different price at this location (set it on the product). Off: the fixed price is used.</p></div>
+                <label class="switch"><input type="checkbox" id="per-loc"><span></span></label>
+              </div>
+            </article>
+            <article class="card">
+              <h3>Data</h3>
+              <p class="help">Back up the catalogue and settings to a JSON file. Photos, event history and the webhook secret are not included.</p>
+              <div class="reader-actions">
+                <button type="button" class="btn-line" id="backup">Back up</button>
+                <button type="button" class="btn-line" id="restore">Restore</button>
+                <input id="restore-file" type="file" accept="application/json,.json" hidden>
+              </div>
+            </article>
+            <article class="card">
+              <h3>Staff login</h3>
+              <div class="split">
+                <label>User name<input class="field" id="staff-user" autocomplete="off"></label>
+                <label>New password<input class="field" id="staff-pass" type="password" placeholder="Leave blank to keep" autocomplete="new-password"></label>
+              </div>
+              <button type="button" class="btn-primary" data-save="staff">Save</button>
+            </article>
+          </div>
+          <div class="settings-col">
+            <article class="card">
+              <h3>Reader</h3>
+              <p class="help">Mode</p>
+              <div class="seg" id="set-mode-seg">
+                <button type="button" data-mode="auto">Auto-detect</button>
+                <button type="button" data-mode="raw-hid">Raw HID (RapidRadio)</button>
+                <button type="button" data-mode="hid-keyboard">HID keyboard</button>
+              </div>
+              <p class="help">Serial baud rate (8N1)</p>
+              <div class="seg" id="baud-seg">
+                <button type="button" data-baud="9600">9600</button>
+                <button type="button" data-baud="19200">19200</button>
+                <button type="button" data-baud="38400">38400</button>
+                <button type="button" data-baud="57600">57600</button>
+                <button type="button" data-baud="115200">115200</button>
+              </div>
+              <label class="block-label">EPC length (hex characters)<input class="field" id="epc-len" inputmode="numeric"></label>
+              <p class="help" id="epc-note">24 for a 96-bit EPC. Reads of any other length are dropped as noise.</p>
+              <p class="rf-label">RF power: <span id="rf-label">26</span> dBm</p>
+              <p class="help">Saved for this PC. The Windows app does not send a vendor RF command unless the reader is in a known serial text mode.</p>
+              <input type="range" id="rf-power" min="5" max="30" step="1">
+              <div class="reader-actions">
+                <button type="button" class="btn-line" id="settings-beep">Beep</button>
+                <button type="button" class="btn-line" data-nav="reader">Reader Diagnostics</button>
+              </div>
+            </article>
+            <article class="card">
+              <h3>Reader buzzer</h3>
+              <p class="help">The reader beeps on every tag read by itself. Mute it here; the app then beeps once when a product is inserted or removed.</p>
+              <div class="seg" id="mute-seg">
+                <button type="button" data-mute="true">Mute reader buzzer</button>
+                <button type="button" data-mute="false">Unmute</button>
+              </div>
+            </article>
+            <article class="card">
+              <div class="toggle-row">
+                <div><strong>Keep screen on</strong><p>Recommended for a dashboard PC on a stand.</p></div>
+                <label class="switch"><input type="checkbox" id="keep-awake"><span></span></label>
+              </div>
+            </article>
+            <article class="card">
+              <h3>Presence detection</h3>
+              <p class="help">Absent timeout: <span id="timeout-label">5</span> s</p>
+              <p class="help">A product counts as removed after it has not been read for this long. Keep 5 s or more: the reader shares about 15 reads/s across all tags.</p>
+              <input type="range" id="absent-timeout" min="1" max="20" step="0.5">
+              <p class="help">Cooldown after removal: <span id="cool-label">1.0</span> s</p>
+              <input type="range" id="cooldown" min="0.2" max="10" step="0.1">
+            </article>
+            <article class="card about-card">
+              <div class="about-brand">
+                <span class="lion tiny" id="lion-about"></span>
+                <div>
+                  <strong>SmartBox</strong>
+                  <p>BeautyPOD · LeafWater</p>
+                </div>
+              </div>
+              <p>Software developed by AcenAAr Technologies</p>
+              <p class="help">Windows edition. This app listens only on this PC.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <section id="sale" class="sale" hidden>
+    <div id="sale-pay" class="sale-panel">
+      <p class="pay-kicker">Taken from the box</p>
+      <img id="sale-photo" alt="" hidden>
+      <div id="sale-photo-placeholder" class="sale-photo-placeholder" hidden aria-hidden="true">
+        <svg viewBox="0 0 64 64"><rect x="14" y="18" width="36" height="30" rx="4"/><path d="M22 18v-4h20v4"/></svg>
+        <span>Product photo not added</span>
+      </div>
+      <h2 id="sale-name">Product</h2>
+      <p id="sale-cat"></p>
+      <p id="sale-epc" class="sale-epc"></p>
+      <p id="sale-amount" class="pay-amount">₹0.00</p>
+      <img id="sale-qr" alt="Payment QR code">
+      <p id="sale-msg" class="help"></p>
+      <div class="sale-actions">
+        <button type="button" class="btn-primary" id="sale-paid" hidden>Payment received</button>
+        <button type="button" class="btn-ghost dark" id="sale-dismiss">Not a sale</button>
+      </div>
+    </div>
+    <div id="sale-thanks" class="sale-panel thanks" hidden>
+      <div class="thanks-mark" aria-hidden="true">✓</div>
+      <h2>Thank you</h2>
+      <p id="thanks-detail"></p>
+      <p class="help">Returning to the home screen…</p>
+    </div>
+  </section>
+  <div id="pay" class="overlay" hidden>
+    <div class="pay-card">
+      <p class="pay-kicker">Pay for this product</p>
+      <h2 id="pay-name">Product</h2>
+      <p id="pay-epc" class="sale-epc"></p>
+      <p id="pay-amount" class="pay-amount">₹0.00</p>
+      <img id="pay-qr" alt="UPI QR code">
+      <p id="pay-provider" class="help"></p>
+      <p id="pay-timer" class="help"></p>
+      <button type="button" class="btn-login" id="pay-close">Close</button>
+    </div>
+  </div>
+  <div id="toast" hidden></div>
+  <script src="/js/engine.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

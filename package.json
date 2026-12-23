@@ -1,0 +1,22 @@
+{
+  "name": "beautypod-smartbox",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BeautyPOD SmartBox inventory kiosk for Windows",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js --open",
+    "dev": "node server.js",
+    "test": "node test/engine.test.js && node test/counter.test.js && node test/razorpayWebhook.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "node-hid": "^3.4.0",
+    "qrcode": "^1.5.4"
+  },
+  "allowScripts": {
+    "node-hid@3.4.0": true
+  }
+}

@@ -1,0 +1,396 @@
+"use strict";
+
+const rcp = require("./rcp");
+const hidReader = require("./hidReader");
+
+const MISSING_MS = 2500;
+const LEARN_MS = 2000;
+const RETURN_MS = 1500;
+const THANKS_MS = 5500;
+
+function createCounter(deps) {
+  const tags = new Map();
+  const baseline = new Set();
+  const handled = new Set();
+  const returnedSince = new Map();
+  let phase = "idle";
+  let port = null;
+  let parser = rcp.createParser();
+  let inbox = [];
+  let pollTimer = null;
+  let missingTimer = null;
+  let stallTimer = null;
+  let learnTimer = null;
+  let thanksTimer = null;
+  let saleTimer = null;
+  let payTimer = null;
+  let retryTimer = null;
+  let starting = false;
+  let reader = { connected: false, label: "", error: "", inventory: "off" };
+  let sale = null;
+  let lastTag = "";
+  let lastRaw = "";
+  let lastRawAt = 0;
+
+  function presentCount() {
+    const now = Date.now();
+    let count = 0;
+    for (const epc of baseline) {
+      if (now - (tags.get(epc) || 0) <= MISSING_MS) count += 1;
+    }
+    return count;
+  }
+
+  function snapshot() {
+    const paying = sale && (sale.screen === "pay" || sale.screen === "thanks");
+    return {
+      screen: sale && sale.screen === "out-of-stock" ? sale.screen : paying ? sale.screen : "home",
+      unknownEpc: sale && sale.screen === "unknown" ? sale.epc : "",
+      message: sale && sale.screen === "out-of-stock" ? sale.message : "",
+      reader: {
+        connected: reader.connected,
+        label: reader.label,
+        error: reader.error,
+        inventory: reader.inventory,
+        phase,
+        inBox: presentCount(),
+        lastTag,
+        lastRaw,
+        lastRawAt,
+      },
+      product: paying
+        ? {
+            epc: sale.epc,
+            name: sale.name,
+            category: sale.category,
+            photo: sale.photo,
+            amount: sale.amount,
+            image: sale.image,
+            provider: sale.provider,
+            expiresAt: sale.expiresAt || "",
+            message: sale.message,
+            canConfirm: sale.screen === "pay" && sale.canConfirm,
+          }
+        : null,
+    };
+  }
+
+  function onTag(epc) {
+    const id = String(epc || "").toUpperCase();
+    if (!/^[0-9A-F]{8,64}$/.test(id)) return;
+    tags.set(id, Date.now());
+    if (phase === "learning") baseline.add(id);
+    if (phase !== "watching") return;
+
+    if (!baseline.has(id) && !handled.has(id)) baseline.add(id);
+
+    if (sale && sale.screen === "pay" && sale.epc === id) {
+      cancelSale();
+      return;
+    }
+
+    if (handled.has(id)) {
+      const since = returnedSince.get(id) || Date.now();
+      if (!returnedSince.has(id)) returnedSince.set(id, since);
+      else if (Date.now() - since >= RETURN_MS) {
+        handled.delete(id);
+        returnedSince.delete(id);
+      }
+    }
+  }
+
+  function checkMissing() {
+    if (phase !== "watching") return;
+    const now = Date.now();
+    for (const epc of baseline) {
+      const present = now - (tags.get(epc) || 0) <= MISSING_MS;
+      if (present) continue;
+      returnedSince.delete(epc);
+      if (handled.has(epc)) continue;
+      handled.add(epc);
+      beginSale(epc);
+    }
+  }
+
+  async function beginSale(epc) {
+    const id = String(epc || "").toUpperCase();
+    if (sale && (sale.screen === "pay" || sale.screen === "thanks")) return snapshot();
+    const product = deps.productFor(id);
+    if (!product) {
+      sale = { screen: "unknown", epc: id, at: Date.now() };
+      clearTimeout(saleTimer);
+      saleTimer = setTimeout(() => {
+        if (sale && sale.screen === "unknown" && sale.epc === id) sale = null;
+      }, 8000);
+      return snapshot();
+    }
+    if (Number(product.stock) <= 0) {
+      sale = { screen: "out-of-stock", epc: id, message: `${product.name} is out of stock.` };
+      clearTimeout(saleTimer);
+      saleTimer = setTimeout(() => {
+        if (sale && sale.screen === "out-of-stock" && sale.epc === id) sale = null;
+      }, 8000);
+      return snapshot();
+    }
+    clearTimeout(saleTimer);
+    clearInterval(payTimer);
+    clearTimeout(thanksTimer);
+    sale = {
+      screen: "pay",
+      epc: id,
+      name: product.name,
+      category: product.category || "",
+      photo: product.photo || "",
+      amount: deps.priceOf(product),
+      image: "",
+      provider: "",
+      linkId: "",
+      expiresAt: "",
+      poll: false,
+      canConfirm: false,
+      message: "Preparing the QR…",
+    };
+    try {
+      const qr = await deps.createPayment(product, sale.amount);
+      if (!sale || sale.epc !== id || sale.screen !== "pay") return snapshot();
+      sale.image = qr.image || "";
+      sale.provider = qr.provider || "";
+      sale.linkId = qr.linkId || "";
+      sale.expiresAt = qr.expiresAt || "";
+      sale.poll = Boolean(qr.poll);
+      sale.canConfirm = Boolean(qr.canConfirm);
+      sale.message = qr.message || "Scan to pay";
+      if (sale.linkId && deps.paymentSettled && deps.paymentSettled(sale.linkId)) markPaid();
+      else if (sale.poll && sale.linkId) watchPayment(sale.linkId, id);
+    } catch (err) {
+      if (sale && sale.epc === id && sale.screen === "pay") sale.message = err.message;
+    }
+    return snapshot();
+  }
+
+  function watchPayment(linkId, epc) {
+    clearInterval(payTimer);
+    payTimer = setInterval(async () => {
+      if (!sale || sale.linkId !== linkId || sale.screen !== "pay") {
+        clearInterval(payTimer);
+        return;
+      }
+      try {
+        const status = await deps.paymentStatus(linkId);
+        if (status === "paid" && sale && sale.epc === epc) markPaid();
+      } catch (err) {
+        if (sale && sale.linkId === linkId) sale.message = err.message;
+      }
+    }, 2500);
+  }
+
+  function markPaid() {
+    if (!sale || sale.screen !== "pay") return snapshot();
+    deps.recordSale(sale.epc, sale.linkId, sale.provider);
+    sale.screen = "thanks";
+    sale.message = "";
+    clearInterval(payTimer);
+    clearTimeout(saleTimer);
+    clearTimeout(thanksTimer);
+    thanksTimer = setTimeout(() => {
+      sale = null;
+    }, THANKS_MS);
+    return snapshot();
+  }
+
+  function cancelSale() {
+    clearInterval(payTimer);
+    clearTimeout(saleTimer);
+    clearTimeout(thanksTimer);
+    if (sale && sale.epc) handled.delete(sale.epc);
+    sale = null;
+    return snapshot();
+  }
+
+  function confirmPayment(linkId) {
+    if (!sale || sale.screen !== "pay" || sale.linkId !== linkId) return false;
+    markPaid();
+    return true;
+  }
+
+  function onFrame(event) {
+    if (event.type === "tag") {
+      lastTag = event.epc;
+      lastRawAt = Date.now();
+      onTag(event.epc);
+    }
+    else {
+      inbox.push(event);
+      if (inbox.length > 40) inbox.shift();
+    }
+  }
+
+  function onBytes(chunk) {
+    lastRaw = Buffer.from(chunk).toString("hex").toUpperCase();
+    lastRawAt = Date.now();
+    parser.push(chunk).forEach(onFrame);
+  }
+
+  function writeFrame(frame) {
+    return new Promise((resolve, reject) => {
+      if (!port || !port.isOpen) {
+        reject(new Error("Reader is not connected."));
+        return;
+      }
+      port.write(frame, (error) => (error ? reject(error) : resolve()));
+    });
+  }
+
+  function waitFrame(predicate, timeoutMs) {
+    const start = Date.now();
+    return new Promise((resolve) => {
+      const timer = setInterval(() => {
+        const index = inbox.findIndex(predicate);
+        if (index >= 0) {
+          clearInterval(timer);
+          resolve(inbox.splice(index, 1)[0]);
+          return;
+        }
+        if (Date.now() - start >= timeoutMs) {
+          clearInterval(timer);
+          resolve(null);
+        }
+      }, 40);
+    });
+  }
+
+  function housekeeping() {
+    if (!missingTimer) missingTimer = setInterval(checkMissing, 400);
+    if (!stallTimer) {
+      stallTimer = setInterval(() => {
+        if (parser.buffered() > 0) parser.stall().forEach(onFrame);
+      }, 400);
+    }
+  }
+
+  async function startInventory() {
+    if (!port || !port.isOpen) return;
+    reader.inventory = "starting";
+    inbox = [];
+    let params = null;
+    try {
+      await writeFrame(rcp.getParamsFrame());
+      const frame = await waitFrame((item) => item.type === "params", 900);
+      params = frame && frame.info ? frame.info : null;
+    } catch (err) {
+      reader.error = err.message;
+    }
+    if (params && params.length === 28) {
+      const next = Buffer.from(params);
+      next[9] = 0x02;
+      next[18] = 0x20;
+      next[19] = 0x00;
+      if (next[10] < 20) next[10] = 50;
+      try {
+        inbox = [];
+        await writeFrame(rcp.setParamsFrame(next));
+        await waitFrame((item) => item.type === "ack" && item.cid1 === 0x81, 800);
+        reader.inventory = "active";
+        reader.error = "";
+        return;
+      } catch (err) {
+        reader.error = err.message;
+      }
+    }
+    clearInterval(pollTimer);
+    const frame = rcp.startAutoInventoryFrame();
+    pollTimer = setInterval(() => {
+      if (port && port.isOpen) {
+        port.write(frame, () => {});
+      }
+    }, 250);
+    reader.inventory = "polling";
+  }
+
+  function arm() {
+    phase = "learning";
+    baseline.clear();
+    handled.clear();
+    returnedSince.clear();
+    clearTimeout(learnTimer);
+    learnTimer = setTimeout(() => {
+      if (phase !== "learning") return;
+      phase = "watching";
+    }, LEARN_MS);
+  }
+
+  async function connectFirst() {
+    if (starting || (port && port.isOpen)) return;
+    const devices = hidReader.listHidPorts();
+    if (!devices.length) {
+      reader.connected = false;
+      reader.label = "";
+      reader.inventory = "off";
+      reader.error = "Plug in the USB reader. Close RFID Reader Demo so it releases the device.";
+      return;
+    }
+    starting = true;
+    try {
+      parser = rcp.createParser();
+      inbox = [];
+      port = hidReader.openHid(devices[0].path);
+      port.on("data", onBytes);
+      port.on("error", (error) => {
+        reader.error = error.message;
+      });
+      port.on("close", () => {
+        reader.connected = false;
+        reader.inventory = "off";
+        phase = "idle";
+        port = null;
+      });
+      reader.connected = true;
+      reader.label = devices[0].friendlyName || "RFID Reader USB";
+      reader.error = "";
+      housekeeping();
+      try {
+        await writeFrame(rcp.getInfoFrame());
+        const info = await waitFrame((frame) => frame.type === "info", 800);
+        if (info && info.text) reader.label = info.text;
+      } catch (err) {
+        reader.error = err.message;
+      }
+      await startInventory();
+      arm();
+    } catch (err) {
+      reader.connected = false;
+      reader.error = err.message;
+      port = null;
+    } finally {
+      starting = false;
+    }
+  }
+
+  function start() {
+    housekeeping();
+    connectFirst();
+    clearInterval(retryTimer);
+    retryTimer = setInterval(() => {
+      if (!port || !port.isOpen) connectFirst();
+    }, 8000);
+  }
+
+  function stop() {
+    clearInterval(pollTimer);
+    clearInterval(missingTimer);
+    clearInterval(stallTimer);
+    clearInterval(payTimer);
+    clearInterval(retryTimer);
+    clearTimeout(learnTimer);
+    clearTimeout(saleTimer);
+    clearTimeout(thanksTimer);
+    if (port && port.isOpen) {
+      try { port.close(() => {}); } catch (err) { /* already closed */ }
+    }
+    port = null;
+  }
+
+  return { snapshot, take: beginSale, markPaid, confirmPayment, cancelSale, start, stop };
+}
+
+module.exports = { createCounter };
